@@ -6,11 +6,16 @@ Esta versão **não tenta adivinhar empresas nem serviços**. Mostra somente:
 |---|---|
 | `origem` | IP e porta do cliente que enviou a requisição HTTP |
 | `destino` | IP e porta do servidor da requisição HTTP |
-| `mensagem` | Texto encontrado no corpo HTTP (JSON, `text/plain`, formulário) ou no parâmetro de URL (`mensagem`, `texto`, etc.) |
+| `mensagem` | Texto encontrado no corpo HTTP (JSON, `text/plain`, formulário) ou no parâmetro de URL (`mensagem`, `texto`, etc.). **Nada é descartado**: quando o script não reconhece uma frase, mostra o corpo bruto (ou a URI) para você inspecionar — um texto estranho aqui já é pista (ex.: Base64, decodificável com `base64 -d`). |
+| `tipo` | `frase` = texto reconhecido; `bruto` = corpo não interpretado, inspecionar à mão; `uri` = sem corpo, mostra o caminho/parâmetros da requisição. |
 | `horario_pacote` | Data e hora registrada pelo capturador no pacote. É a melhor aproximação disponível para **quando a mensagem saiu**, não um relógio garantido do remetente. |
 | `horario_identificacao` | Data e hora em que **o script** extraiu a frase. Ao processar um arquivo salvo, essa hora será posterior à captura. No modo ao vivo, será próxima à hora de chegada do pacote. |
 
 Ambas as datas são exibidas com fuso horário do computador e offset ISO, por exemplo `2026-10-17T17:35:04.123-03:00`.
+
+## Saída agrupada por origem
+
+Além do CSV cronológico (`--saida`), o script gera automaticamente um segundo arquivo `<nome>_por_grupo.csv` **agrupado pelo IP de origem** (não pela porta, que muda a cada requisição) e imprime no fim um resumo com as frases distintas de cada IP. Isso reúne todas as pistas de um mesmo remetente num lugar só, para facilitar a identificação.
 
 ## Dependências
 
@@ -67,6 +72,38 @@ python3 analisador_http.py --ao-vivo 1 --portas 5000 8000 8080
 No Windows, troque `python3` por `py`. Substitua `1` pelo identificador correto retornado por `--listar-interfaces`. Pressione **Ctrl+C** para terminar. O CSV é atualizado a cada mensagem.
 
 **Observação:** a interface normal do Wi-Fi ou do switch pode não receber o tráfego das outras equipes. O script não cria espelhamento nem contorna criptografia. Captura ao vivo também pode exigir privilégios específicos no sistema.
+
+## Modo broadcast (UDP) — cenário desta atividade
+
+O professor confirmou que as mensagens serão enviadas por **broadcast**: um pacote endereçado a "toda a rede", que o switch entrega a **todas** as máquinas. Isso garante que você recebe o tráfego de todos os grupos só por estar na rede, sem espelhamento.
+
+Broadcast não funciona com HTTP/TCP comum (TCP é ponto-a-ponto); ele é feito com **UDP**. Por isso, use a flag `--broadcast`, que troca o filtro de HTTP/TCP para "qualquer UDP enviado ao endereço de broadcast" e lê a frase direto do conteúdo do datagrama. É **genérico**: pega tanto o broadcast global (`255.255.255.255`) quanto o da sub-rede (ex.: `192.168.1.255`), sem precisar saber a porta.
+
+Ao vivo:
+
+```bash
+python3 analisador_http.py --listar-interfaces
+python3 analisador_http.py --ao-vivo 1 --broadcast
+```
+
+Lendo uma captura salva:
+
+```bash
+python3 analisador_http.py captura.pcapng --broadcast
+```
+
+Se souber a porta usada, dá para restringir com `--portas 5000` (opcional). No Windows, troque `python3` por `py`.
+
+### Escutar HTTP e broadcast ao mesmo tempo
+
+Se não tiver certeza de como cada grupo vai mandar (HTTP/TCP normal ou UDP broadcast), use `--ambos`, que captura os dois numa passada só:
+
+```bash
+python3 analisador_http.py --ao-vivo 1 --ambos
+python3 analisador_http.py captura.pcapng --ambos
+```
+
+`--ambos` tem prioridade sobre `--broadcast`.
 
 ## O que ele lê
 
