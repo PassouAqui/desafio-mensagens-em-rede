@@ -246,7 +246,7 @@ fn tela_captura(f: &mut Frame, app: &App) {
         ),
         None => (
             String::from(
-                "↑/↓: escolher grupo   Enter: identificar   PgUp/PgDn: rolar   i: ícones   Esc: voltar",
+                "↑/↓ grupo   Enter: identificar   d: dossiê PDF   PgUp/PgDn: rolar   i: ícones   Esc: voltar",
             ),
             Style::default(),
         ),

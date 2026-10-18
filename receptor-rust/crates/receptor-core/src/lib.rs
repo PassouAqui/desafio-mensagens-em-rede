@@ -9,6 +9,7 @@
 pub mod armazenamento;
 pub mod captura;
 pub mod config;
+pub mod dossie;
 pub mod emissor;
 pub mod error;
 pub mod mensagem;

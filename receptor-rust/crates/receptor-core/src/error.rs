@@ -19,6 +19,10 @@ pub enum ErroReceptor {
         origem: std::io::Error,
     },
 
+    /// Falha ao gerar o dossiê em PDF.
+    #[error("erro ao gerar o PDF: {0}")]
+    Pdf(String),
+
     /// Demais erros de E/S sem contexto adicional.
     #[error(transparent)]
     Io(#[from] std::io::Error),

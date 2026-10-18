@@ -79,6 +79,8 @@ Abre a **tela de configuração**:
 - **Direita:** frases do grupo selecionado. **PgUp/PgDn** rola.
 - **Enter:** dá um nome ao grupo (o que você deduziu). Ele ganha um ✓ e o nome,
   e isso é salvo em `<saída>_identificacoes.csv`. É o seu painel de identificação.
+- **d:** gera um **dossiê em PDF** (`<saída>_dossie.pdf`) com o resumo da
+  captura: por grupo (IP), nome identificado, frases sem repetição e totais.
 - **i:** liga/desliga ícones Nerd Font (desligado usa símbolos simples que
   funcionam em qualquer terminal).
 - **Esc:** volta para a configuração.

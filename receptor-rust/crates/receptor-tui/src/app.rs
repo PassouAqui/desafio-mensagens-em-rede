@@ -13,9 +13,11 @@ use crossterm::event::KeyCode;
 use receptor_core::armazenamento::{gravar_identificacoes, Csv};
 use receptor_core::captura::{criar_socket, escutar};
 use receptor_core::config::Config;
+use receptor_core::dossie::{self, Dossie, FraseDossie, GrupoDossie};
 use receptor_core::emissor;
 use receptor_core::mensagem::{Mensagem, Tipo};
 use receptor_core::recursos::{Monitor, Uso};
+use receptor_core::tempo::horario_iso;
 
 /// Tela atual da interface.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -82,6 +84,7 @@ pub struct App {
     handle: Option<JoinHandle<()>>,
     csv: Option<Csv>,
     caminho_ident: Option<PathBuf>,
+    caminho_dossie: Option<PathBuf>,
 
     monitor: Monitor,
     ultimo_recursos: Instant,
@@ -120,6 +123,7 @@ impl App {
             handle: None,
             csv: None,
             caminho_ident: None,
+            caminho_dossie: None,
             monitor: Monitor::novo(),
             ultimo_recursos: Instant::now(),
         }
@@ -194,9 +198,43 @@ impl App {
                 }
             }
             KeyCode::Char('i') | KeyCode::Char('I') => self.nerd = !self.nerd,
+            KeyCode::Char('d') | KeyCode::Char('D') => self.gerar_dossie(),
             _ => {}
         }
         false
+    }
+
+    /// Monta o dossiê a partir do estado atual e salva em PDF.
+    fn gerar_dossie(&mut self) {
+        let Some(caminho) = self.caminho_dossie.clone() else {
+            return;
+        };
+        let grupos: Vec<GrupoDossie> = self
+            .grupos
+            .iter()
+            .map(|(ip, frases)| GrupoDossie {
+                ip: ip.clone(),
+                nome: self.identificacoes.get(ip).cloned(),
+                frases: frases
+                    .iter()
+                    .map(|f| FraseDossie {
+                        texto: f.texto.clone(),
+                        vezes: f.vezes,
+                        ultimo: f.ultimo.clone(),
+                        bruto: f.tipo == Tipo::Bruto,
+                    })
+                    .collect(),
+            })
+            .collect();
+        let dossie = Dossie {
+            gerado_em: horario_iso(self.offset_horas),
+            total_mensagens: self.total,
+            grupos,
+        };
+        match dossie::gerar(&caminho, &dossie) {
+            Ok(()) => self.status = format!("Dossiê PDF salvo em {}", caminho.display()),
+            Err(e) => self.status = format!("Erro ao gerar o dossiê: {e}"),
+        }
     }
 
     fn tecla_emissor(&mut self, code: KeyCode) -> bool {
@@ -339,6 +377,7 @@ impl App {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| String::from("saida"));
         let caminho_ident = saida.with_file_name(format!("{stem}_identificacoes.csv"));
+        let caminho_dossie = saida.with_file_name(format!("{stem}_dossie.pdf"));
 
         let abs = std::path::absolute(&saida).unwrap_or_else(|_| saida.clone());
         let abs_ident =
@@ -361,6 +400,7 @@ impl App {
         self.handle = Some(handle);
         self.csv = Some(csv);
         self.caminho_ident = Some(caminho_ident);
+        self.caminho_dossie = Some(caminho_dossie);
         self.grupos.clear();
         self.identificacoes.clear();
         self.total = 0;
