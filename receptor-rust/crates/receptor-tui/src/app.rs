@@ -63,6 +63,8 @@ pub struct App {
     pub nerd: bool,
     /// Última leitura de CPU/memória, mostrada no painel.
     pub uso: Uso,
+    /// Caminhos absolutos onde os CSVs estão sendo gravados (mostrado na tela).
+    pub info_salvamento: String,
 
     // Recursos vivos durante a captura.
     rx: Option<Receiver<Mensagem>>,
@@ -95,6 +97,7 @@ impl App {
             editando_nome: None,
             nerd: false,
             uso: Uso::default(),
+            info_salvamento: String::new(),
             rx: None,
             parar: None,
             handle: None,
@@ -314,6 +317,15 @@ impl App {
         self.parar = Some(parar);
         self.handle = Some(handle);
         self.csv = Some(csv);
+        // Caminhos absolutos, para a tela mostrar exatamente onde está salvando.
+        let abs = std::path::absolute(&saida).unwrap_or_else(|_| saida.clone());
+        let abs_ident =
+            std::path::absolute(&caminho_ident).unwrap_or_else(|_| caminho_ident.clone());
+        self.info_salvamento = format!(
+            "Salvando em: {}   |   Identificações: {}",
+            abs.display(),
+            abs_ident.display()
+        );
         self.caminho_ident = Some(caminho_ident);
         self.grupos.clear();
         self.identificacoes.clear();

@@ -108,21 +108,27 @@ fn tela_captura(f: &mut Frame, app: &App) {
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3), // cabeçalho
+            Constraint::Length(4), // cabeçalho (totais + onde salva)
             Constraint::Min(3),    // corpo (duas colunas)
             Constraint::Length(3), // recursos (CPU/memória)
             Constraint::Length(3), // ajuda / campo de identificação
         ])
         .split(f.area());
 
-    f.render_widget(
-        Paragraph::new(format!(
+    let cabecalho = vec![
+        Line::from(format!(
             "Total recebido: {}     IPs: {}     Identificados: {}",
             app.total,
             app.grupos.len(),
             app.identificacoes.len()
-        ))
-        .block(bloco("Capturando (tempo real)")),
+        )),
+        Line::from(Span::styled(
+            app.info_salvamento.clone(),
+            Style::default().fg(Color::Gray),
+        )),
+    ];
+    f.render_widget(
+        Paragraph::new(cabecalho).block(bloco("Capturando (tempo real)")),
         vertical[0],
     );
 

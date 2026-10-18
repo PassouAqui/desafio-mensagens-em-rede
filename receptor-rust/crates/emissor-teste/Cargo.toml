@@ -1,0 +1,12 @@
+[package]
+name = "emissor-teste"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Emissor de teste: transmite frases por UDP broadcast para testar o receptor em casa."
+
+[[bin]]
+name = "emissor-teste"
+path = "src/main.rs"
+
+[dependencies]

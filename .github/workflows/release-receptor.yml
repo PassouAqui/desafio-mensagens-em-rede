@@ -17,13 +17,13 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            nome: receptor-linux
+            sufixo: linux
             binario: receptor
           - os: macos-latest
-            nome: receptor-macos
+            sufixo: macos
             binario: receptor
           - os: windows-latest
-            nome: receptor-windows.exe
+            sufixo: windows.exe
             binario: receptor.exe
     runs-on: ${{ matrix.os }}
     steps:
@@ -35,20 +35,25 @@ jobs:
         working-directory: receptor-rust
         run: cargo build --release
 
-      - name: Renomear binário por sistema
+      - name: Nomear binário com a versão
+        id: nomear
         shell: bash
         working-directory: receptor-rust
-        run: cp "target/release/${{ matrix.binario }}" "${{ matrix.nome }}"
+        run: |
+          versao="${{ github.ref_name }}"   # tag (ex.: v0.5.0) ou branch no modo manual
+          nome="receptor-${versao}-${{ matrix.sufixo }}"
+          cp "target/release/${{ matrix.binario }}" "$nome"
+          echo "nome=$nome" >> "$GITHUB_OUTPUT"
 
       # Disponível para download na aba Actions (inclusive em execução manual).
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.nome }}
-          path: receptor-rust/${{ matrix.nome }}
+          name: ${{ steps.nomear.outputs.nome }}
+          path: receptor-rust/${{ steps.nomear.outputs.nome }}
 
       # Quando a execução vem de uma tag, anexa o binário à Release.
       - name: Publicar na Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
-          files: receptor-rust/${{ matrix.nome }}
+          files: receptor-rust/${{ steps.nomear.outputs.nome }}

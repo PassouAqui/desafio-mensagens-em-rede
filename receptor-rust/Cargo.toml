@@ -2,7 +2,7 @@
 # Inspirado na organização em crates/ do repositório ai-memory.
 [workspace]
 resolver = "2"
-members = ["crates/receptor-core", "crates/receptor-tui"]
+members = ["crates/receptor-core", "crates/receptor-tui", "crates/emissor-teste"]
 
 # Metadados compartilhados por todos os crates (cada um usa `.workspace = true`).
 [workspace.package]

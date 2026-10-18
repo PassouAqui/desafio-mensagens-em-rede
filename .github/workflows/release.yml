@@ -30,13 +30,13 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            nome: receptor-linux
+            sufixo: linux
             binario: receptor
           - os: macos-latest
-            nome: receptor-macos
+            sufixo: macos
             binario: receptor
           - os: windows-latest
-            nome: receptor-windows.exe
+            sufixo: windows.exe
             binario: receptor.exe
     runs-on: ${{ matrix.os }}
     steps:
@@ -48,13 +48,19 @@ jobs:
         working-directory: receptor-rust
         run: cargo build --release
 
-      - name: Renomear binário por sistema
+      - name: Nomear binário com a versão
+        id: nomear
         shell: bash
         working-directory: receptor-rust
-        run: cp "target/release/${{ matrix.binario }}" "${{ matrix.nome }}"
+        run: |
+          versao="${{ needs.release-please.outputs.tag_name }}"
+          versao="${versao#receptor-}"   # receptor-v0.4.0 -> v0.4.0
+          nome="receptor-${versao}-${{ matrix.sufixo }}"
+          cp "target/release/${{ matrix.binario }}" "$nome"
+          echo "arquivo=receptor-rust/$nome" >> "$GITHUB_OUTPUT"
 
       - name: Anexar binário à Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.release-please.outputs.tag_name }}
-          files: receptor-rust/${{ matrix.nome }}
+          files: ${{ steps.nomear.outputs.arquivo }}

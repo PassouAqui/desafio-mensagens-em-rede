@@ -34,17 +34,14 @@ Por que separar: a lógica (`receptor-core`) pode ser testada sozinha (`cargo te
 
 ## Baixar pronto (sem instalar Rust)
 
-O workflow `.github/workflows/release-receptor.yml` compila para Windows, Mac e
-Linux e publica na aba **Releases**. Para gerar uma versão:
+As releases são automáticas (release-please): commits `feat:`/`fix:` na `main`
+geram um PR de release; ao fazer merge dele, sai a tag + os binários na aba
+**Releases**.
 
-```bash
-git tag v0.3.0
-git push origin v0.3.0
-```
-
-Depois, cada pessoa baixa o binário do seu sistema em **Releases**
-(`receptor-windows.exe`, `receptor-macos`, `receptor-linux`). No Mac/Linux:
-`chmod +x receptor-macos`.
+Cada pessoa baixa o binário do seu sistema, com a versão no nome
+(ex.: `receptor-v0.4.0-windows.exe`, `receptor-v0.4.0-macos`,
+`receptor-v0.4.0-linux`). No Mac/Linux, dê permissão de execução:
+`chmod +x receptor-v0.4.0-macos`.
 
 ## Compilar você mesmo
 
@@ -86,13 +83,39 @@ Abre a **tela de configuração**:
 
 Frases em formato não reconhecido aparecem em vermelho, marcadas para inspeção.
 
-### Testar sem sudo
+O cabeçalho mostra também um painel de **recursos** (CPU/memória do sistema e do
+próprio receptor) e o **caminho absoluto** onde os CSVs estão sendo gravados.
 
-Rode numa porta alta e mande pacotes de teste para ela:
+## Onde e quando os CSVs são salvos
+
+- **Quando:** o CSV principal é gravado **a cada mensagem recebida** (na hora,
+  com flush — não se perde nada se fechar). O CSV de identificações é reescrito
+  a cada vez que você nomeia um grupo.
+- **Onde:** no caminho do campo "Arquivo de saída", que é **relativo à pasta de
+  onde você rodou** o programa (atenção: com `sudo` a pasta pode ser diferente).
+  A tela de captura mostra o **caminho absoluto** exato, para não restar dúvida.
+- As identificações vão em `<saída>_identificacoes.csv`, na mesma pasta.
+
+## Testar em casa (sem o switch do laboratório)
+
+Como é **UDP broadcast**, funciona na sua rede doméstica normal. Use o
+**emissor de teste** (`crates/emissor-teste`) como fonte de mensagens:
 
 ```bash
-cargo run --release           # na tela, troque a porta para 8080
+# Terminal 1 — receptor (porta alta, sem sudo): na tela, troque a porta para 9090
+cargo run --release --bin receptor
+
+# Terminal 2 — emissor de teste
+cargo run --release --bin emissor-teste -- --porta 9090
 ```
+
+- **Numa máquina só:** se as frases não aparecerem com o endereço de broadcast,
+  use `--endereco 127.0.0.1` no emissor.
+- **Em duas máquinas na mesma Wi-Fi:** rode o receptor numa e o emissor na outra
+  com `--endereco 255.255.255.255` (ou o broadcast da sua rede, ex.:
+  `192.168.0.255`). Assim você simula o cenário real do desafio.
+
+Opções do emissor: `--porta`, `--endereco`, `--intervalo` (segundos).
 
 ## O que ele faz com a mensagem
 
