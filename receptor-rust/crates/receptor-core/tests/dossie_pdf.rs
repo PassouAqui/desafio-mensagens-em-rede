@@ -5,6 +5,7 @@ use receptor_core::dossie::{gerar, Dossie, FraseDossie, GrupoDossie};
 #[test]
 fn gera_um_pdf_valido() {
     let dossie = Dossie {
+        inicio: "2026-10-18T02:00:00-03:00".to_string(),
         gerado_em: "2026-10-18T02:30:00-03:00".to_string(),
         total_mensagens: 24,
         grupos: vec![
@@ -36,7 +37,11 @@ fn gera_um_pdf_valido() {
 
     let bytes = std::fs::read(&caminho).expect("ler o PDF");
     assert!(bytes.starts_with(b"%PDF"), "não começa com %PDF");
-    assert!(bytes.len() > 1000, "PDF muito pequeno: {} bytes", bytes.len());
+    assert!(
+        bytes.len() > 1000,
+        "PDF muito pequeno: {} bytes",
+        bytes.len()
+    );
 
     let _ = std::fs::remove_file(&caminho);
 }

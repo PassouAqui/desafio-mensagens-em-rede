@@ -26,6 +26,7 @@ pub struct GrupoDossie {
 
 /// Todos os dados do dossiê.
 pub struct Dossie {
+    pub inicio: String,
     pub gerado_em: String,
     pub total_mensagens: u64,
     pub grupos: Vec<GrupoDossie>,
@@ -61,7 +62,10 @@ pub fn gerar(caminho: &Path, dossie: &Dossie) -> Result<(), ErroReceptor> {
     );
     y -= 9.0;
     camada_atual.use_text(
-        format!("Gerado em {}", dossie.gerado_em),
+        format!(
+            "Periodo da captura: de {} ate {}",
+            dossie.inicio, dossie.gerado_em
+        ),
         10.0,
         Mm(MARGEM_X),
         Mm(y),

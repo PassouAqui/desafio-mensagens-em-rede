@@ -66,8 +66,9 @@ pub struct App {
     pub scroll: u16,
     pub identificacoes: BTreeMap<String, String>,
     pub editando_nome: Option<String>,
-    pub nerd: bool,
     pub info_salvamento: String,
+    /// Horário em que a captura começou (para o dossiê).
+    pub inicio_captura: String,
 
     // Estado do modo emissor de teste.
     pub enviadas: Vec<String>,
@@ -110,8 +111,8 @@ impl App {
             scroll: 0,
             identificacoes: BTreeMap::new(),
             editando_nome: None,
-            nerd: false,
             info_salvamento: String::new(),
+            inicio_captura: String::new(),
             enviadas: Vec::new(),
             total_enviadas: 0,
             destino_emissor: String::new(),
@@ -197,7 +198,6 @@ impl App {
                         String::from("Digite o nome do grupo e Enter para salvar (Esc cancela).");
                 }
             }
-            KeyCode::Char('i') | KeyCode::Char('I') => self.nerd = !self.nerd,
             KeyCode::Char('d') | KeyCode::Char('D') => self.gerar_dossie(),
             _ => {}
         }
@@ -227,6 +227,7 @@ impl App {
             })
             .collect();
         let dossie = Dossie {
+            inicio: self.inicio_captura.clone(),
             gerado_em: horario_iso(self.offset_horas),
             total_mensagens: self.total,
             grupos,
@@ -335,11 +336,15 @@ impl App {
                 return;
             }
         };
-        let saida = PathBuf::from(self.buf_saida.trim());
+        let mut saida = PathBuf::from(self.buf_saida.trim());
         if saida.as_os_str().is_empty() {
-            self.status = String::from("Informe um caminho de arquivo de saída.");
+            self.status = String::from("Informe um nome de arquivo de saída.");
             return;
         }
+        // Só deixa mudar o NOME: a extensão é sempre .csv (corrige o que o
+        // usuário digitar, ex.: "dados.txt" -> "dados.csv").
+        saida.set_extension("csv");
+        self.buf_saida = saida.to_string_lossy().into_owned();
         let filtro = {
             let f = self.buf_filtro.trim();
             if f.is_empty() {
@@ -406,6 +411,7 @@ impl App {
         self.total = 0;
         self.ip_sel = 0;
         self.scroll = 0;
+        self.inicio_captura = horario_iso(self.offset_horas);
         self.status = String::from("Capturando... selecione um grupo e Enter para identificar.");
         self.tela = Tela::Capturando;
     }
@@ -600,14 +606,6 @@ mod testes {
         a.on_key(KeyCode::Esc);
         assert!(a.editando_nome.is_none());
         assert!(a.identificacoes.is_empty());
-    }
-
-    #[test]
-    fn tecla_i_alterna_icones() {
-        let mut a = app_com_grupo();
-        assert!(!a.nerd);
-        a.on_key(KeyCode::Char('i'));
-        assert!(a.nerd);
     }
 
     #[test]

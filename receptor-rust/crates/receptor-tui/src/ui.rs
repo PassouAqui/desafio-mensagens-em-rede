@@ -24,13 +24,26 @@ fn bloco(titulo: &str) -> Block<'static> {
         .title(titulo.to_string())
 }
 
-/// Ícones (grupo, identificado, bruto). Nerd Font quando ligado; símbolos
-/// simples e universais como fallback.
-fn icones(nerd: bool) -> (&'static str, &'static str, &'static str) {
-    if nerd {
-        ("\u{f0e8}", "\u{f00c}", "\u{f071}")
-    } else {
-        ("●", "✓", "⚠")
+/// Ícones da lista de grupos: (grupo, identificado, inspecionar).
+///
+/// Um programa de terminal não consegue consultar a fonte em tempo de execução,
+/// então usamos glifos **padrão** do Unicode, que o próprio SO resolve por
+/// *font fallback* (Windows, macOS e Linux têm fontes de símbolos no sistema).
+/// Evitamos ícones Nerd Font (área de uso privado), que só existem em fontes
+/// especiais e apareciam como quadrado vazio sem elas. Cada SO tem seu conjunto
+/// abaixo, fácil de ajustar se algum glifo não renderizar.
+fn icones() -> (&'static str, &'static str, &'static str) {
+    #[cfg(target_os = "windows")]
+    {
+        ("•", "✓", "!")
+    }
+    #[cfg(target_os = "macos")]
+    {
+        ("•", "✓", "!")
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        ("●", "✓", "!")
     }
 }
 
@@ -130,7 +143,7 @@ fn constraints_config(app: &App) -> Vec<Constraint> {
 }
 
 fn tela_captura(f: &mut Frame, app: &App) {
-    let (ic_grupo, ic_ok, ic_bruto) = icones(app.nerd);
+    let (ic_grupo, ic_ok, ic_bruto) = icones();
 
     let vertical = Layout::default()
         .direction(Direction::Vertical)
@@ -144,10 +157,11 @@ fn tela_captura(f: &mut Frame, app: &App) {
 
     let cabecalho = vec![
         Line::from(format!(
-            "Total recebido: {}     IPs: {}     Identificados: {}",
+            "Total recebido: {}   IPs: {}   Identificados: {}   Início: {}",
             app.total,
             app.grupos.len(),
-            app.identificacoes.len()
+            app.identificacoes.len(),
+            so_hora(&app.inicio_captura)
         )),
         Line::from(Span::styled(
             app.info_salvamento.clone(),
@@ -246,7 +260,7 @@ fn tela_captura(f: &mut Frame, app: &App) {
         ),
         None => (
             String::from(
-                "↑/↓ grupo   Enter: identificar   d: dossiê PDF   PgUp/PgDn: rolar   i: ícones   Esc: voltar",
+                "↑/↓ grupo   Enter: identificar   d: dossiê PDF   PgUp/PgDn: rolar   Esc: voltar",
             ),
             Style::default(),
         ),
@@ -296,6 +310,11 @@ fn tela_emissor(f: &mut Frame, app: &App) {
         Paragraph::new(app.status.clone()).block(bloco("Ajuda")),
         linhas[2],
     );
+}
+
+/// Extrai só o horário (HH:MM:SS) de um carimbo ISO como 2026-10-18T14:03:07-03:00.
+fn so_hora(iso: &str) -> &str {
+    iso.get(11..19).unwrap_or(iso)
 }
 
 /// Formata bytes em KB/MB/GB para leitura humana.
