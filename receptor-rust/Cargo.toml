@@ -16,7 +16,7 @@ repository = "https://github.com/Jpdsf/desafio-mensagens-em-rede"
 receptor-core = { path = "crates/receptor-core" }
 socket2 = "0.5"
 ratatui = "0.29"
-crossterm = "0.28"
+crossterm = "0.29"
 thiserror = "2"
 anyhow = "1"
 
