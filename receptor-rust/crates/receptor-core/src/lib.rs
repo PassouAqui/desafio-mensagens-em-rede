@@ -9,5 +9,8 @@
 pub mod armazenamento;
 pub mod captura;
 pub mod config;
+pub mod error;
 pub mod mensagem;
 pub mod tempo;
+
+pub use error::ErroReceptor;

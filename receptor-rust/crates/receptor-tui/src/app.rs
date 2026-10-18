@@ -262,8 +262,7 @@ impl App {
             Ok(s) => s,
             Err(e) => {
                 self.status = format!(
-                    "Não consegui escutar a porta {porta}: {e}. A porta 80 precisa de \
-                     sudo/administrador — ou use outra porta para testar."
+                    "{e}. A porta 80 precisa de sudo/administrador — ou use outra porta para testar."
                 );
                 return;
             }
@@ -271,7 +270,7 @@ impl App {
         let csv = match Csv::novo(&saida) {
             Ok(c) => c,
             Err(e) => {
-                self.status = format!("Erro ao abrir o CSV: {e}");
+                self.status = format!("{e}");
                 return;
             }
         };
@@ -287,7 +286,10 @@ impl App {
         let parar = Arc::new(AtomicBool::new(false));
         let parar_thread = parar.clone();
         let config_thread = config.clone();
-        let handle = thread::spawn(move || escutar(socket, config_thread, tx, parar_thread));
+        let handle = thread::spawn(move || {
+            // Um erro fatal de socket encerra o laço; a UI para de receber.
+            let _ = escutar(socket, config_thread, tx, parar_thread);
+        });
 
         self.rx = Some(rx);
         self.parar = Some(parar);

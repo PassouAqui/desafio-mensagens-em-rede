@@ -5,15 +5,25 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 
+use crate::error::ErroReceptor;
 use crate::mensagem::Mensagem;
 
+#[derive(Debug)]
 pub struct Csv {
     arquivo: File,
+    caminho: String,
 }
 
 impl Csv {
     /// Cria (ou sobrescreve) o CSV e escreve o cabeçalho.
-    pub fn novo(caminho: &Path) -> std::io::Result<Self> {
+    pub fn novo(caminho: &Path) -> Result<Self, ErroReceptor> {
+        Self::novo_io(caminho).map_err(|origem| ErroReceptor::Arquivo {
+            caminho: caminho.display().to_string(),
+            origem,
+        })
+    }
+
+    fn novo_io(caminho: &Path) -> std::io::Result<Self> {
         let mut arquivo = OpenOptions::new()
             .create(true)
             .write(true)
@@ -21,11 +31,21 @@ impl Csv {
             .open(caminho)?;
         writeln!(arquivo, "ip_origem;origem;mensagem;tipo;horario")?;
         arquivo.flush()?;
-        Ok(Self { arquivo })
+        Ok(Self {
+            arquivo,
+            caminho: caminho.display().to_string(),
+        })
     }
 
     /// Acrescenta uma mensagem e grava na hora (não perde nada se fechar).
-    pub fn gravar(&mut self, m: &Mensagem) -> std::io::Result<()> {
+    pub fn gravar(&mut self, m: &Mensagem) -> Result<(), ErroReceptor> {
+        self.gravar_io(m).map_err(|origem| ErroReceptor::Arquivo {
+            caminho: self.caminho.clone(),
+            origem,
+        })
+    }
+
+    fn gravar_io(&mut self, m: &Mensagem) -> std::io::Result<()> {
         writeln!(
             self.arquivo,
             "{};{};{};{};{}",
@@ -41,6 +61,16 @@ impl Csv {
 
 /// Reescreve o CSV de identificações (IP -> nome do grupo deduzido).
 pub fn gravar_identificacoes(
+    caminho: &Path,
+    identificacoes: &BTreeMap<String, String>,
+) -> Result<(), ErroReceptor> {
+    gravar_identificacoes_io(caminho, identificacoes).map_err(|origem| ErroReceptor::Arquivo {
+        caminho: caminho.display().to_string(),
+        origem,
+    })
+}
+
+fn gravar_identificacoes_io(
     caminho: &Path,
     identificacoes: &BTreeMap<String, String>,
 ) -> std::io::Result<()> {
@@ -59,4 +89,20 @@ fn csv_safe(v: &str) -> String {
         s.insert(0, '\'');
     }
     s
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn csv_em_caminho_invalido_retorna_erro_com_contexto() {
+        let caminho = Path::new("/diretorio/que/nao/existe/saida.csv");
+        let erro = Csv::novo(caminho).unwrap_err();
+        // A mensagem deve citar o arquivo, para a pessoa entender o que falhou.
+        assert!(
+            erro.to_string().contains("saida.csv"),
+            "mensagem inesperada: {erro}"
+        );
+    }
 }

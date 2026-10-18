@@ -9,6 +9,7 @@ mod ui;
 use std::io;
 use std::time::Duration;
 
+use anyhow::{Context, Result};
 use crossterm::event::{self, Event, KeyEventKind};
 use crossterm::execute;
 use crossterm::terminal::{
@@ -19,29 +20,26 @@ use ratatui::Terminal;
 
 use app::App;
 
-fn main() -> io::Result<()> {
-    enable_raw_mode()?;
+fn main() -> Result<()> {
+    enable_raw_mode().context("habilitar o modo bruto do terminal")?;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen)?;
+    execute!(stdout, EnterAlternateScreen).context("entrar na tela alternativa")?;
     let backend = CrosstermBackend::new(stdout);
-    let mut terminal = Terminal::new(backend)?;
+    let mut terminal = Terminal::new(backend).context("inicializar o terminal")?;
 
     let mut app = App::new();
     let resultado = rodar(&mut terminal, &mut app);
     app.parar_captura();
 
     // Restaura o terminal, aconteça o que acontecer.
-    disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
-    terminal.show_cursor()?;
+    disable_raw_mode().context("restaurar o terminal")?;
+    execute!(terminal.backend_mut(), LeaveAlternateScreen).context("sair da tela alternativa")?;
+    terminal.show_cursor().context("reexibir o cursor")?;
 
-    if let Err(e) = resultado {
-        eprintln!("erro: {e}");
-    }
-    Ok(())
+    resultado
 }
 
-fn rodar<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> io::Result<()> {
+fn rodar<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
     loop {
         app.drenar();
         terminal.draw(|f| ui::desenhar(f, app))?;

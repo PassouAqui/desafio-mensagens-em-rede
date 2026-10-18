@@ -14,3 +14,4 @@ path = "src/main.rs"
 receptor-core.workspace = true
 ratatui.workspace = true
 crossterm.workspace = true
+anyhow.workspace = true

@@ -7,3 +7,4 @@ description = "Lógica do receptor: socket UDP, parsing das mensagens, horário 
 
 [dependencies]
 socket2.workspace = true
+thiserror.workspace = true
