@@ -41,7 +41,7 @@ jobs:
         run: cp "target/release/${{ matrix.binario }}" "${{ matrix.nome }}"
 
       # Disponível para download na aba Actions (inclusive em execução manual).
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.nome }}
           path: receptor-rust/${{ matrix.nome }}
