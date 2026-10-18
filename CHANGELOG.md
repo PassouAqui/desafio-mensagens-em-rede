@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.7.0...receptor-v0.8.0) (2026-10-18)
+
+
+### Features
+
+* gera dossie em PDF da captura (tecla d) ([db1d601](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/db1d6013b0df3b653cd35676076d8a0eb45bb75e))
+
+
+### Bug Fixes
+
+* icones por SO sem Nerd Font, intervalo de captura e extensao .csv ([b0528af](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/b0528af833ed5ecb723e35bf8df66c8150f6dda5))
+
 ## [0.7.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.6.0...receptor-v0.7.0) (2026-10-18)
 
 
