@@ -1,0 +1,11 @@
+[package]
+name = "receptor"
+version = "0.1.0"
+edition = "2021"
+
+# Sem dependências externas: usa apenas a biblioteca padrão.
+# Compila offline com `cargo build --release`.
+[dependencies]
+
+[profile.release]
+opt-level = 3

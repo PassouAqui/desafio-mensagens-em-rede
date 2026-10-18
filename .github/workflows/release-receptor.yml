@@ -1,0 +1,54 @@
+name: Build e Release do receptor
+
+# Dispara ao enviar uma tag começando com "v" (ex.: v0.1.0),
+# ou manualmente pela aba Actions (botão "Run workflow").
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # necessário para publicar na Release
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            nome: receptor-linux
+            binario: receptor
+          - os: macos-latest
+            nome: receptor-macos
+            binario: receptor
+          - os: windows-latest
+            nome: receptor-windows.exe
+            binario: receptor.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Compilar (release)
+        working-directory: receptor-rust
+        run: cargo build --release
+
+      - name: Renomear binário por sistema
+        shell: bash
+        working-directory: receptor-rust
+        run: cp "target/release/${{ matrix.binario }}" "${{ matrix.nome }}"
+
+      # Disponível para download na aba Actions (inclusive em execução manual).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.nome }}
+          path: receptor-rust/${{ matrix.nome }}
+
+      # Quando a execução vem de uma tag, anexa o binário à Release.
+      - name: Publicar na Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: receptor-rust/${{ matrix.nome }}

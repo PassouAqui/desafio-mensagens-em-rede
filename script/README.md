@@ -24,6 +24,44 @@ Além do CSV cronológico (`--saida`), o script gera automaticamente um segundo 
 
 TShark geralmente fica em `/Applications/Wireshark.app/Contents/MacOS/tshark` (Mac) ou em `C:\Program Files\Wireshark\tshark.exe` (Windows); o script tenta localizar ambos.
 
+## Instalação rápida
+
+Só são necessárias duas coisas: **Python 3** e o **Wireshark** (que já inclui o TShark). Dá para instalar por linha de comando, sem baixar instalador na mão.
+
+### Windows — `winget` (já vem no Windows 10/11)
+
+No PowerShell:
+
+```powershell
+winget install WiresharkFoundation.Wireshark
+winget install Python.Python.3.12
+```
+
+Aceite instalar o **Npcap** quando o Wireshark pedir — é ele que permite capturar. Depois, **feche e reabra o PowerShell** para reconhecer os comandos novos.
+
+### Mac — Homebrew
+
+```bash
+brew install --cask wireshark
+```
+
+Instala o Wireshark **com o TShark**. O Python o Mac geralmente já tem; se faltar: `brew install python`.
+
+Se ainda não tiver o Homebrew:
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+### Conferir se deu certo
+
+```bash
+python3 --version
+tshark --version
+```
+
+Se as duas responderem uma versão, está pronto. No Mac, se `tshark --version` não for encontrado, o binário fica em `/Applications/Wireshark.app/Contents/MacOS/tshark` — e o script já procura ali sozinho.
+
 ## Passo 1 — Demonstração (sem Wireshark)
 
 Mac:
