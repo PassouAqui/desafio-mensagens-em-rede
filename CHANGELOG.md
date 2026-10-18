@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.6.0...receptor-v0.7.0) (2026-10-18)
+
+
+### Features
+
+* permite frases personalizadas no emissor de teste ([37a86e1](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/37a86e17c205133c67c193a7ffc3a0f172480662))
+
 ## [0.6.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.5.0...receptor-v0.6.0) (2026-10-18)
 
 
