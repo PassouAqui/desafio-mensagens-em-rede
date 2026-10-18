@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.5.0...receptor-v0.6.0) (2026-10-18)
+
+
+### Features
+
+* unifica receptor e emissor de teste numa TUI so ([96b4071](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/96b40711e30903af5c06815ba5f175ca484e22fc))
+
 ## [0.5.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.4.0...receptor-v0.5.0) (2026-10-18)
 
 
