@@ -45,6 +45,7 @@ where
 {
     loop {
         app.drenar();
+        app.tick_recursos();
         terminal.draw(|f| ui::desenhar(f, app))?;
 
         // Espera no máximo 200ms por uma tecla; se nada vier, redesenha (mostra

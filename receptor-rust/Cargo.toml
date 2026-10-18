@@ -19,6 +19,7 @@ ratatui = "0.30"
 crossterm = "0.29"
 thiserror = "2"
 anyhow = "1"
+sysinfo = "0.39"
 
 [profile.release]
 opt-level = 3

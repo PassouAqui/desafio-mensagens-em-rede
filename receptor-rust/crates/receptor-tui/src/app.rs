@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use crossterm::event::KeyCode;
 
@@ -13,6 +14,7 @@ use receptor_core::armazenamento::{gravar_identificacoes, Csv};
 use receptor_core::captura::{criar_socket, escutar};
 use receptor_core::config::Config;
 use receptor_core::mensagem::{Mensagem, Tipo};
+use receptor_core::recursos::{Monitor, Uso};
 
 /// Tela atual da interface.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,6 +61,8 @@ pub struct App {
     pub editando_nome: Option<String>,
     /// Liga os ícones Nerd Font (desligado = símbolos simples que funcionam em qualquer terminal).
     pub nerd: bool,
+    /// Última leitura de CPU/memória, mostrada no painel.
+    pub uso: Uso,
 
     // Recursos vivos durante a captura.
     rx: Option<Receiver<Mensagem>>,
@@ -66,6 +70,10 @@ pub struct App {
     handle: Option<JoinHandle<()>>,
     csv: Option<Csv>,
     caminho_ident: Option<PathBuf>,
+
+    // Medição de recursos (atualizada ~1x por segundo).
+    monitor: Monitor,
+    ultimo_recursos: Instant,
 }
 
 impl App {
@@ -86,11 +94,22 @@ impl App {
             identificacoes: BTreeMap::new(),
             editando_nome: None,
             nerd: false,
+            uso: Uso::default(),
             rx: None,
             parar: None,
             handle: None,
             csv: None,
             caminho_ident: None,
+            monitor: Monitor::novo(),
+            ultimo_recursos: Instant::now(),
+        }
+    }
+
+    /// Atualiza a leitura de CPU/memória, no máximo uma vez por segundo.
+    pub fn tick_recursos(&mut self) {
+        if self.ultimo_recursos.elapsed() >= Duration::from_secs(1) {
+            self.uso = self.monitor.atualizar();
+            self.ultimo_recursos = Instant::now();
         }
     }
 

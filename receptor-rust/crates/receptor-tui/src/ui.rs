@@ -110,6 +110,7 @@ fn tela_captura(f: &mut Frame, app: &App) {
         .constraints([
             Constraint::Length(3), // cabeçalho
             Constraint::Min(3),    // corpo (duas colunas)
+            Constraint::Length(3), // recursos (CPU/memória)
             Constraint::Length(3), // ajuda / campo de identificação
         ])
         .split(f.area());
@@ -189,6 +190,21 @@ fn tela_captura(f: &mut Frame, app: &App) {
         colunas[1],
     );
 
+    // Painel de recursos: CPU/memória do sistema e do próprio receptor.
+    let u = &app.uso;
+    f.render_widget(
+        Paragraph::new(format!(
+            "CPU sistema: {:.1}%    RAM: {} / {}    |    receptor: {} RAM, {:.1}% CPU",
+            u.cpu_sistema,
+            humano(u.mem_usada),
+            humano(u.mem_total),
+            humano(u.mem_processo),
+            u.cpu_processo,
+        ))
+        .block(bloco("Recursos")),
+        vertical[2],
+    );
+
     // Rodapé: campo de identificação (se estiver digitando) ou a barra de ajuda.
     let (texto_ajuda, estilo_ajuda) = match &app.editando_nome {
         Some(nome) => (
@@ -206,8 +222,23 @@ fn tela_captura(f: &mut Frame, app: &App) {
         Paragraph::new(texto_ajuda)
             .style(estilo_ajuda)
             .block(bloco("Ajuda")),
-        vertical[2],
+        vertical[3],
     );
+}
+
+/// Formata bytes em KB/MB/GB para leitura humana.
+fn humano(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.1} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.0} MB", b / MB)
+    } else {
+        format!("{:.0} KB", b / KB)
+    }
 }
 
 #[cfg(test)]
