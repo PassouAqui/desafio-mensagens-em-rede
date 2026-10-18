@@ -1,2 +1,7 @@
 # Scripts shell precisam de fim de linha LF para rodar corretamente
 *.sh text eol=lf
+
+# Codigo Rust e configs em LF (evita erro de fim de linha no CI do Windows)
+*.rs text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf

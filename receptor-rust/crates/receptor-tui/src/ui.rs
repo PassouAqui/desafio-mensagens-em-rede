@@ -8,12 +8,13 @@ use ratatui::Frame;
 
 use receptor_core::mensagem::Tipo;
 
-use crate::app::{App, Campo, Tela};
+use crate::app::{App, Modo, Tela};
 
 pub fn desenhar(f: &mut Frame, app: &App) {
     match app.tela {
         Tela::Config => tela_config(f, app),
         Tela::Capturando => tela_captura(f, app),
+        Tela::Emitindo => tela_emissor(f, app),
     }
 }
 
@@ -49,12 +50,13 @@ fn tela_config(f: &mut Frame, app: &App) {
     let linhas = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
-            Constraint::Length(3),
-            Constraint::Length(3),
-            Constraint::Length(3),
-            Constraint::Min(3),
-            Constraint::Length(3),
+            Constraint::Length(3), // título
+            Constraint::Length(3), // modo
+            Constraint::Length(3), // campo 1 (porta)
+            Constraint::Length(3), // campo 2
+            Constraint::Length(3), // campo 3
+            Constraint::Min(3),    // status
+            Constraint::Length(3), // ajuda
         ])
         .split(f.area());
 
@@ -63,42 +65,49 @@ fn tela_config(f: &mut Frame, app: &App) {
             .block(bloco("Desafio de mensagens")),
         linhas[0],
     );
+
+    let modo_txt = match app.modo {
+        Modo::Receptor => "Receptor (capturar) — modo da atividade",
+        Modo::EmissorTeste => "Emissor de teste (enviar) — só para testar em casa",
+    };
     f.render_widget(
-        campo(
-            "Porta (o desafio usa 80)",
-            &app.buf_porta,
-            app.campo == Campo::Porta,
-        ),
+        campo("Modo  (←/→ troca)", modo_txt, app.campo == 0),
         linhas[1],
     );
     f.render_widget(
-        campo(
-            "Arquivo de saída (CSV)",
-            &app.buf_saida,
-            app.campo == Campo::Saida,
-        ),
+        campo("Porta (atividade: 80)", &app.buf_porta, app.campo == 1),
         linhas[2],
     );
-    f.render_widget(
-        campo(
+
+    let (rot2, val2, rot3, val3) = match app.modo {
+        Modo::Receptor => (
+            "Arquivo de saída (CSV)",
+            &app.buf_saida,
             "Filtro de IP (vazio = todos)",
             &app.buf_filtro,
-            app.campo == Campo::Filtro,
         ),
-        linhas[3],
-    );
+        Modo::EmissorTeste => (
+            "Endereço de destino (broadcast)",
+            &app.buf_endereco,
+            "Intervalo entre frases (segundos)",
+            &app.buf_intervalo,
+        ),
+    };
+    f.render_widget(campo(rot2, val2, app.campo == 2), linhas[3]);
+    f.render_widget(campo(rot3, val3, app.campo == 3), linhas[4]);
+
     f.render_widget(
         Paragraph::new(app.status.clone())
             .block(bloco("Status"))
             .wrap(Wrap { trim: true }),
-        linhas[4],
+        linhas[5],
     );
     f.render_widget(
         Paragraph::new(
-            "↑/↓ ou Tab: mover campo    digite para editar    Enter: iniciar    Esc: sair",
+            "↑/↓: mover campo   ←/→: trocar modo   digite para editar   Enter: iniciar   Esc: sair",
         )
         .block(bloco("Ajuda")),
-        linhas[5],
+        linhas[6],
     );
 }
 
@@ -232,6 +241,45 @@ fn tela_captura(f: &mut Frame, app: &App) {
     );
 }
 
+fn tela_emissor(f: &mut Frame, app: &App) {
+    let linhas = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3), // cabeçalho
+            Constraint::Min(3),    // frases enviadas
+            Constraint::Length(3), // ajuda
+        ])
+        .split(f.area());
+
+    f.render_widget(
+        Paragraph::new(format!(
+            "Enviando para {}     |     Total enviado: {}",
+            app.destino_emissor, app.total_enviadas
+        ))
+        .block(bloco("Emissor de teste (enviando)")),
+        linhas[0],
+    );
+
+    let mut texto: Vec<Line> = Vec::new();
+    if app.enviadas.is_empty() {
+        texto.push(Line::from("Enviando..."));
+    }
+    for frase in app.enviadas.iter().rev() {
+        texto.push(Line::from(format!("→ {frase}")));
+    }
+    f.render_widget(
+        Paragraph::new(texto)
+            .block(bloco("Frases enviadas (mais recentes no topo)"))
+            .wrap(Wrap { trim: false }),
+        linhas[1],
+    );
+
+    f.render_widget(
+        Paragraph::new(app.status.clone()).block(bloco("Ajuda")),
+        linhas[2],
+    );
+}
+
 /// Formata bytes em KB/MB/GB para leitura humana.
 fn humano(bytes: u64) -> String {
     const KB: f64 = 1024.0;
@@ -255,17 +303,21 @@ mod testes {
     use ratatui::Terminal;
 
     #[test]
-    fn desenha_as_duas_telas_sem_panico() {
+    fn desenha_as_telas_sem_panico() {
         let mut app = App::new();
         let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        terminal.draw(|f| desenhar(f, &app)).unwrap(); // configuração
+        terminal.draw(|f| desenhar(f, &app)).unwrap(); // config (receptor)
+        app.modo = Modo::EmissorTeste;
+        terminal.draw(|f| desenhar(f, &app)).unwrap(); // config (emissor)
         app.tela = Tela::Capturando;
-        terminal.draw(|f| desenhar(f, &app)).unwrap(); // captura (vazia)
+        terminal.draw(|f| desenhar(f, &app)).unwrap(); // captura
+        app.tela = Tela::Emitindo;
+        terminal.draw(|f| desenhar(f, &app)).unwrap(); // emissão
     }
 
     #[test]
     fn formata_bytes_humano() {
-        assert_eq!(humano(512 * 1024), "512 KB"); // < 1 MB cai em KB
+        assert_eq!(humano(512 * 1024), "512 KB");
         assert_eq!(humano(5 * 1024 * 1024), "5 MB");
         assert_eq!(humano(2 * 1024 * 1024 * 1024), "2.0 GB");
     }

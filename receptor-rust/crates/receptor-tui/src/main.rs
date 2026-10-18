@@ -29,7 +29,7 @@ fn main() -> Result<()> {
 
     let mut app = App::new();
     let resultado = rodar(&mut terminal, &mut app);
-    app.parar_captura();
+    app.parar_tudo();
 
     // Restaura o terminal, aconteça o que acontecer.
     disable_raw_mode().context("restaurar o terminal")?;

@@ -13,6 +13,7 @@ use crossterm::event::KeyCode;
 use receptor_core::armazenamento::{gravar_identificacoes, Csv};
 use receptor_core::captura::{criar_socket, escutar};
 use receptor_core::config::Config;
+use receptor_core::emissor;
 use receptor_core::mensagem::{Mensagem, Tipo};
 use receptor_core::recursos::{Monitor, Uso};
 
@@ -21,15 +22,20 @@ use receptor_core::recursos::{Monitor, Uso};
 pub enum Tela {
     Config,
     Capturando,
+    Emitindo,
 }
 
-/// Campo selecionado na tela de configuração.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Campo {
-    Porta,
-    Saida,
-    Filtro,
+/// Modo de operação escolhido na configuração.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Modo {
+    /// Captura mensagens UDP (o modo da atividade).
+    Receptor,
+    /// Envia frases de teste por broadcast (só para testar em casa).
+    EmissorTeste,
 }
+
+/// Quantos campos a tela de configuração tem (modo + 3 específicos).
+const NUM_CAMPOS: usize = 4;
 
 /// Uma frase distinta recebida de um IP, com contagem e último horário.
 pub struct FraseAgrupada {
@@ -41,39 +47,44 @@ pub struct FraseAgrupada {
 
 pub struct App {
     pub tela: Tela,
-    pub campo: Campo,
+    pub modo: Modo,
+    /// Campo selecionado na configuração: 0 = modo, 1..=3 = campos do modo.
+    pub campo: usize,
+
+    // Buffers de texto da configuração.
     pub buf_porta: String,
     pub buf_saida: String,
     pub buf_filtro: String,
+    pub buf_endereco: String,
+    pub buf_intervalo: String,
     pub offset_horas: i64,
 
+    // Estado do modo receptor.
     pub grupos: BTreeMap<String, Vec<FraseAgrupada>>,
     pub total: u64,
-    pub status: String,
-
-    /// Índice do IP selecionado na coluna da esquerda.
     pub ip_sel: usize,
-    /// Rolagem da coluna de frases (direita).
     pub scroll: u16,
-    /// IP -> nome do grupo que a equipe deduziu.
     pub identificacoes: BTreeMap<String, String>,
-    /// Quando `Some`, a equipe está digitando o nome do grupo selecionado.
     pub editando_nome: Option<String>,
-    /// Liga os ícones Nerd Font (desligado = símbolos simples que funcionam em qualquer terminal).
     pub nerd: bool,
-    /// Última leitura de CPU/memória, mostrada no painel.
-    pub uso: Uso,
-    /// Caminhos absolutos onde os CSVs estão sendo gravados (mostrado na tela).
     pub info_salvamento: String,
 
-    // Recursos vivos durante a captura.
+    // Estado do modo emissor de teste.
+    pub enviadas: Vec<String>,
+    pub total_enviadas: u64,
+    pub destino_emissor: String,
+
+    pub status: String,
+    pub uso: Uso,
+
+    // Recursos vivos durante captura/emissão.
     rx: Option<Receiver<Mensagem>>,
+    rx_emissor: Option<Receiver<String>>,
     parar: Option<Arc<AtomicBool>>,
     handle: Option<JoinHandle<()>>,
     csv: Option<Csv>,
     caminho_ident: Option<PathBuf>,
 
-    // Medição de recursos (atualizada ~1x por segundo).
     monitor: Monitor,
     ultimo_recursos: Instant,
 }
@@ -83,22 +94,29 @@ impl App {
         let padrao = Config::default();
         Self {
             tela: Tela::Config,
-            campo: Campo::Porta,
+            modo: Modo::Receptor,
+            campo: 0,
             buf_porta: padrao.porta.to_string(),
             buf_saida: padrao.saida.to_string_lossy().into_owned(),
             buf_filtro: String::new(),
+            buf_endereco: String::from("255.255.255.255"),
+            buf_intervalo: String::from("2"),
             offset_horas: padrao.offset_horas,
             grupos: BTreeMap::new(),
             total: 0,
-            status: String::from("Configure e pressione Enter para iniciar a captura."),
             ip_sel: 0,
             scroll: 0,
             identificacoes: BTreeMap::new(),
             editando_nome: None,
             nerd: false,
-            uso: Uso::default(),
             info_salvamento: String::new(),
+            enviadas: Vec::new(),
+            total_enviadas: 0,
+            destino_emissor: String::new(),
+            status: String::from("Escolha o modo e pressione Enter para começar."),
+            uso: Uso::default(),
             rx: None,
+            rx_emissor: None,
             parar: None,
             handle: None,
             csv: None,
@@ -108,17 +126,8 @@ impl App {
         }
     }
 
-    /// Atualiza a leitura de CPU/memória, no máximo uma vez por segundo.
-    pub fn tick_recursos(&mut self) {
-        if self.ultimo_recursos.elapsed() >= Duration::from_secs(1) {
-            self.uso = self.monitor.atualizar();
-            self.ultimo_recursos = Instant::now();
-        }
-    }
-
     /// Reage a uma tecla. Retorna `true` quando o programa deve encerrar.
     pub fn on_key(&mut self, code: KeyCode) -> bool {
-        // Enquanto digita o nome de um grupo, o teclado é todo do campo de texto.
         if self.editando_nome.is_some() {
             self.tecla_editando_nome(code);
             return false;
@@ -126,31 +135,28 @@ impl App {
         match self.tela {
             Tela::Config => self.tecla_config(code),
             Tela::Capturando => self.tecla_captura(code),
+            Tela::Emitindo => self.tecla_emissor(code),
         }
     }
 
     fn tecla_config(&mut self, code: KeyCode) -> bool {
         match code {
             KeyCode::Esc => return true,
-            KeyCode::Enter => self.iniciar_captura(),
-            KeyCode::Up => {
-                self.campo = match self.campo {
-                    Campo::Porta => Campo::Filtro,
-                    Campo::Saida => Campo::Porta,
-                    Campo::Filtro => Campo::Saida,
+            KeyCode::Enter => {
+                if self.modo == Modo::Receptor {
+                    self.iniciar_captura();
+                } else {
+                    self.iniciar_emissor();
                 }
             }
-            KeyCode::Down | KeyCode::Tab => {
-                self.campo = match self.campo {
-                    Campo::Porta => Campo::Saida,
-                    Campo::Saida => Campo::Filtro,
-                    Campo::Filtro => Campo::Porta,
-                }
-            }
-            KeyCode::Backspace => {
+            KeyCode::Up => self.campo = (self.campo + NUM_CAMPOS - 1) % NUM_CAMPOS,
+            KeyCode::Down | KeyCode::Tab => self.campo = (self.campo + 1) % NUM_CAMPOS,
+            KeyCode::Left | KeyCode::Right if self.campo == 0 => self.alternar_modo(),
+            KeyCode::Backspace if self.campo > 0 => {
                 self.buffer_atual().pop();
             }
-            KeyCode::Char(c) => {
+            KeyCode::Char(' ') if self.campo == 0 => self.alternar_modo(),
+            KeyCode::Char(c) if self.campo > 0 => {
                 self.buffer_atual().push(c);
             }
             _ => {}
@@ -160,11 +166,7 @@ impl App {
 
     fn tecla_captura(&mut self, code: KeyCode) -> bool {
         match code {
-            KeyCode::Esc => {
-                self.parar_captura();
-                self.tela = Tela::Config;
-                self.status = String::from("Captura parada. Ajuste e Enter para reiniciar.");
-            }
+            KeyCode::Esc => self.voltar_para_config(),
             KeyCode::Up => {
                 self.ip_sel = self.ip_sel.saturating_sub(1);
                 self.scroll = 0;
@@ -182,7 +184,6 @@ impl App {
                 self.scroll = (self.scroll + 5).min(max);
             }
             KeyCode::Enter => {
-                // Começa a nomear o grupo selecionado (pré-preenche se já tinha nome).
                 if let Some(ip) = self.ip_selecionado() {
                     let atual = self.identificacoes.get(&ip).cloned().unwrap_or_default();
                     self.editando_nome = Some(atual);
@@ -192,6 +193,13 @@ impl App {
             }
             KeyCode::Char('i') | KeyCode::Char('I') => self.nerd = !self.nerd,
             _ => {}
+        }
+        false
+    }
+
+    fn tecla_emissor(&mut self, code: KeyCode) -> bool {
+        if code == KeyCode::Esc {
+            self.voltar_para_config();
         }
         false
     }
@@ -230,25 +238,39 @@ impl App {
         }
     }
 
+    fn alternar_modo(&mut self) {
+        self.modo = match self.modo {
+            Modo::Receptor => Modo::EmissorTeste,
+            Modo::EmissorTeste => Modo::Receptor,
+        };
+    }
+
+    /// Buffer de texto do campo selecionado (só para campos 1..=3).
     fn buffer_atual(&mut self) -> &mut String {
-        match self.campo {
-            Campo::Porta => &mut self.buf_porta,
-            Campo::Saida => &mut self.buf_saida,
-            Campo::Filtro => &mut self.buf_filtro,
+        match (self.campo, self.modo) {
+            (1, _) => &mut self.buf_porta,
+            (2, Modo::Receptor) => &mut self.buf_saida,
+            (2, Modo::EmissorTeste) => &mut self.buf_endereco,
+            (3, Modo::Receptor) => &mut self.buf_filtro,
+            _ => &mut self.buf_intervalo,
         }
     }
 
-    /// IP atualmente selecionado na lista (ordenada) de grupos.
     pub fn ip_selecionado(&self) -> Option<String> {
         self.grupos.keys().nth(self.ip_sel).cloned()
     }
 
-    /// Quantas linhas de frases o IP selecionado tem (para limitar a rolagem).
     fn linhas_do_ip_selecionado(&self) -> u16 {
         self.ip_selecionado()
             .and_then(|ip| self.grupos.get(&ip))
             .map(|v| v.len() as u16)
             .unwrap_or(0)
+    }
+
+    fn voltar_para_config(&mut self) {
+        self.parar_tudo();
+        self.tela = Tela::Config;
+        self.status = String::from("Parado. Ajuste e Enter para recomeçar.");
     }
 
     fn iniciar_captura(&mut self) {
@@ -279,7 +301,6 @@ impl App {
             offset_horas: self.offset_horas,
         };
 
-        // Abre o socket AQUI para poder reportar erro de permissão na própria tela.
         let socket = match criar_socket(porta) {
             Ok(s) => s,
             Err(e) => {
@@ -297,27 +318,12 @@ impl App {
             }
         };
 
-        // Arquivo das identificações: <saida>_identificacoes.csv.
         let stem = saida
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| String::from("saida"));
         let caminho_ident = saida.with_file_name(format!("{stem}_identificacoes.csv"));
 
-        let (tx, rx) = mpsc::channel();
-        let parar = Arc::new(AtomicBool::new(false));
-        let parar_thread = parar.clone();
-        let config_thread = config.clone();
-        let handle = thread::spawn(move || {
-            // Um erro fatal de socket encerra o laço; a UI para de receber.
-            let _ = escutar(socket, config_thread, tx, parar_thread);
-        });
-
-        self.rx = Some(rx);
-        self.parar = Some(parar);
-        self.handle = Some(handle);
-        self.csv = Some(csv);
-        // Caminhos absolutos, para a tela mostrar exatamente onde está salvando.
         let abs = std::path::absolute(&saida).unwrap_or_else(|_| saida.clone());
         let abs_ident =
             std::path::absolute(&caminho_ident).unwrap_or_else(|_| caminho_ident.clone());
@@ -326,6 +332,18 @@ impl App {
             abs.display(),
             abs_ident.display()
         );
+
+        let (tx, rx) = mpsc::channel();
+        let parar = Arc::new(AtomicBool::new(false));
+        let parar_thread = parar.clone();
+        let handle = thread::spawn(move || {
+            let _ = escutar(socket, config, tx, parar_thread);
+        });
+
+        self.rx = Some(rx);
+        self.parar = Some(parar);
+        self.handle = Some(handle);
+        self.csv = Some(csv);
         self.caminho_ident = Some(caminho_ident);
         self.grupos.clear();
         self.identificacoes.clear();
@@ -336,8 +354,62 @@ impl App {
         self.tela = Tela::Capturando;
     }
 
-    /// Para a thread de captura e libera os recursos.
-    pub fn parar_captura(&mut self) {
+    fn iniciar_emissor(&mut self) {
+        let porta: u16 = match self.buf_porta.trim().parse() {
+            Ok(p) if p > 0 => p,
+            _ => {
+                self.status = String::from("Porta inválida (use um número de 1 a 65535).");
+                return;
+            }
+        };
+        let endereco = self.buf_endereco.trim().to_string();
+        if endereco.is_empty() {
+            self.status = String::from("Informe o endereço de destino (ex.: 255.255.255.255).");
+            return;
+        }
+        let intervalo: u64 = match self.buf_intervalo.trim().parse() {
+            Ok(n) if n > 0 => n,
+            _ => {
+                self.status = String::from("Intervalo inválido (segundos, mínimo 1).");
+                return;
+            }
+        };
+
+        let socket = match emissor::criar_socket() {
+            Ok(s) => s,
+            Err(e) => {
+                self.status = format!("{e}");
+                return;
+            }
+        };
+        let destino = format!("{endereco}:{porta}");
+
+        let (tx, rx) = mpsc::channel();
+        let parar = Arc::new(AtomicBool::new(false));
+        let parar_thread = parar.clone();
+        let destino_thread = destino.clone();
+        let handle = thread::spawn(move || {
+            emissor::transmitir(
+                socket,
+                destino_thread,
+                Duration::from_secs(intervalo),
+                tx,
+                parar_thread,
+            );
+        });
+
+        self.rx_emissor = Some(rx);
+        self.parar = Some(parar);
+        self.handle = Some(handle);
+        self.enviadas.clear();
+        self.total_enviadas = 0;
+        self.destino_emissor = destino.clone();
+        self.status = format!("Enviando para {destino} a cada {intervalo}s.  Esc: voltar");
+        self.tela = Tela::Emitindo;
+    }
+
+    /// Para qualquer thread (captura ou emissão) e libera os recursos.
+    pub fn parar_tudo(&mut self) {
         if let Some(p) = &self.parar {
             p.store(true, Ordering::Relaxed);
         }
@@ -345,38 +417,58 @@ impl App {
             let _ = h.join();
         }
         self.rx = None;
+        self.rx_emissor = None;
         self.parar = None;
         self.csv = None;
     }
 
-    /// Pega as mensagens novas do canal (sem bloquear), grava e agrupa por IP.
+    /// Atualiza a leitura de CPU/memória, no máximo uma vez por segundo.
+    pub fn tick_recursos(&mut self) {
+        if self.ultimo_recursos.elapsed() >= Duration::from_secs(1) {
+            self.uso = self.monitor.atualizar();
+            self.ultimo_recursos = Instant::now();
+        }
+    }
+
+    /// Pega o que chegou pelos canais (mensagens recebidas ou frases enviadas).
     pub fn drenar(&mut self) {
-        let novas: Vec<Mensagem> = match &self.rx {
-            Some(rx) => rx.try_iter().collect(),
-            None => return,
-        };
-        for m in novas {
-            self.total += 1;
-            if let Some(csv) = &mut self.csv {
-                let _ = csv.gravar(&m);
+        if let Some(rx) = &self.rx {
+            let novas: Vec<Mensagem> = rx.try_iter().collect();
+            for m in novas {
+                self.total += 1;
+                if let Some(csv) = &mut self.csv {
+                    let _ = csv.gravar(&m);
+                }
+                let lista = self.grupos.entry(m.ip_origem.clone()).or_default();
+                if let Some(pos) = lista.iter().position(|f| f.texto == m.texto) {
+                    lista[pos].vezes += 1;
+                    lista[pos].ultimo = m.horario;
+                } else {
+                    lista.push(FraseAgrupada {
+                        texto: m.texto,
+                        tipo: m.tipo,
+                        vezes: 1,
+                        ultimo: m.horario,
+                    });
+                }
             }
-            let lista = self.grupos.entry(m.ip_origem.clone()).or_default();
-            if let Some(pos) = lista.iter().position(|f| f.texto == m.texto) {
-                lista[pos].vezes += 1;
-                lista[pos].ultimo = m.horario;
-            } else {
-                lista.push(FraseAgrupada {
-                    texto: m.texto,
-                    tipo: m.tipo,
-                    vezes: 1,
-                    ultimo: m.horario,
-                });
+            let ultimo = self.grupos.len().saturating_sub(1);
+            if self.ip_sel > ultimo {
+                self.ip_sel = ultimo;
             }
         }
-        // Mantém a seleção dentro dos limites quando novos IPs aparecem.
-        let ultimo = self.grupos.len().saturating_sub(1);
-        if self.ip_sel > ultimo {
-            self.ip_sel = ultimo;
+
+        if let Some(rx) = &self.rx_emissor {
+            let novas: Vec<String> = rx.try_iter().collect();
+            for frase in novas {
+                self.total_enviadas += 1;
+                self.enviadas.push(frase);
+            }
+            // Mantém só as últimas 100 na tela.
+            let excesso = self.enviadas.len().saturating_sub(100);
+            if excesso > 0 {
+                self.enviadas.drain(0..excesso);
+            }
         }
     }
 
@@ -415,12 +507,12 @@ mod testes {
     #[test]
     fn identifica_o_grupo_selecionado() {
         let mut a = app_com_grupo();
-        assert!(!a.on_key(KeyCode::Enter)); // entra no modo de nomear
+        assert!(!a.on_key(KeyCode::Enter));
         assert!(a.editando_nome.is_some());
         for c in "Banco Master".chars() {
             a.on_key(KeyCode::Char(c));
         }
-        a.on_key(KeyCode::Enter); // salva
+        a.on_key(KeyCode::Enter);
         assert_eq!(
             a.identificacoes.get("192.168.0.9").map(String::as_str),
             Some("Banco Master")
@@ -444,5 +536,16 @@ mod testes {
         assert!(!a.nerd);
         a.on_key(KeyCode::Char('i'));
         assert!(a.nerd);
+    }
+
+    #[test]
+    fn seta_alterna_o_modo_na_config() {
+        let mut a = App::new();
+        assert_eq!(a.modo, Modo::Receptor); // padrão: atividade
+        assert_eq!(a.campo, 0); // começa no campo "Modo"
+        a.on_key(KeyCode::Right);
+        assert_eq!(a.modo, Modo::EmissorTeste);
+        a.on_key(KeyCode::Char(' '));
+        assert_eq!(a.modo, Modo::Receptor);
     }
 }

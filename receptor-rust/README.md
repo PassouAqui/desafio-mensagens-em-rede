@@ -65,10 +65,12 @@ sudo ./target/release/receptor
 
 Abre a **tela de configuração**:
 
+- **Modo** (primeiro campo): **Receptor (capturar)** — o modo da atividade,
+  padrão — ou **Emissor de teste (enviar)**. Troque com **←/→**.
 - **↑/↓ ou Tab** move entre os campos; **digite** para editar.
-- **Porta** — padrão 80.
-- **Arquivo de saída (CSV)** — onde salvar.
-- **Filtro de IP** — vazio = todos; preencha para capturar só um IP.
+- No modo **Receptor**: Porta (padrão 80), Arquivo de saída (CSV), Filtro de IP
+  (vazio = todos).
+- No modo **Emissor de teste**: Porta, Endereço (broadcast) e Intervalo (s).
 - **Enter** inicia; **Esc** sai.
 
 ### Tela de captura (duas colunas, tempo real)
@@ -98,24 +100,25 @@ próprio receptor) e o **caminho absoluto** onde os CSVs estão sendo gravados.
 
 ## Testar em casa (sem o switch do laboratório)
 
-Como é **UDP broadcast**, funciona na sua rede doméstica normal. Use o
-**emissor de teste** (`crates/emissor-teste`) como fonte de mensagens:
+Como é **UDP broadcast**, funciona na sua rede doméstica normal. O **emissor de
+teste** está embutido no mesmo programa (é um modo), então basta **abrir duas
+janelas do receptor**:
 
-```bash
-# Terminal 1 — receptor (porta alta, sem sudo): na tela, troque a porta para 9090
-cargo run --release --bin receptor
+1. **Janela 1 — receptor:** deixe no modo **Receptor**, troque a porta para
+   `9090` (porta alta, sem sudo) e Enter.
+2. **Janela 2 — emissor de teste:** no campo **Modo**, use **←/→** para
+   **Emissor de teste**, porta `9090`, e Enter. Ele começa a transmitir frases.
 
-# Terminal 2 — emissor de teste
-cargo run --release --bin emissor-teste -- --porta 9090
-```
+Pontos importantes:
 
 - **Numa máquina só:** se as frases não aparecerem com o endereço de broadcast,
-  use `--endereco 127.0.0.1` no emissor.
-- **Em duas máquinas na mesma Wi-Fi:** rode o receptor numa e o emissor na outra
-  com `--endereco 255.255.255.255` (ou o broadcast da sua rede, ex.:
+  troque o endereço do emissor para `127.0.0.1`.
+- **Em duas máquinas na mesma Wi-Fi:** rode uma como receptor e a outra como
+  emissor, com o endereço `255.255.255.255` (ou o broadcast da sua rede, ex.:
   `192.168.0.255`). Assim você simula o cenário real do desafio.
 
-Opções do emissor: `--porta`, `--endereco`, `--intervalo` (segundos).
+> O emissor de teste serve só para brincar em casa. O emissor real do desafio é
+> feito à parte.
 
 ## O que ele faz com a mensagem
 
