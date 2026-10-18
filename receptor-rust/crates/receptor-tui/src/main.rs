@@ -39,7 +39,10 @@ fn main() -> Result<()> {
     resultado
 }
 
-fn rodar<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
+fn rodar<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()>
+where
+    B::Error: std::error::Error + Send + Sync + 'static,
+{
     loop {
         app.drenar();
         terminal.draw(|f| ui::desenhar(f, app))?;
