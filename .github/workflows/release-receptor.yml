@@ -18,13 +18,13 @@ jobs:
         include:
           - os: ubuntu-24.04
             sufixo: linux
-            binario: receptor
+            ext: ""
           - os: macos-latest
             sufixo: macos
-            binario: receptor
+            ext: ""
           - os: windows-latest
-            sufixo: windows.exe
-            binario: receptor.exe
+            sufixo: windows
+            ext: ".exe"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -35,25 +35,33 @@ jobs:
         working-directory: receptor-rust
         run: cargo build --release
 
-      - name: Nomear binário com a versão
+      - name: Nomear binários com a versão
         id: nomear
         shell: bash
         working-directory: receptor-rust
         run: |
           versao="${{ github.ref_name }}"   # tag (ex.: v0.5.0) ou branch no modo manual
-          nome="receptor-${versao}-${{ matrix.sufixo }}"
-          cp "target/release/${{ matrix.binario }}" "$nome"
-          echo "nome=$nome" >> "$GITHUB_OUTPUT"
+          ext="${{ matrix.ext }}"
+          receptor="receptor-${versao}-${{ matrix.sufixo }}${ext}"
+          emissor="emissor-teste-${versao}-${{ matrix.sufixo }}${ext}"
+          cp "target/release/receptor${ext}" "$receptor"
+          cp "target/release/emissor-teste${ext}" "$emissor"
+          echo "receptor=receptor-rust/$receptor" >> "$GITHUB_OUTPUT"
+          echo "emissor=receptor-rust/$emissor" >> "$GITHUB_OUTPUT"
 
       # Disponível para download na aba Actions (inclusive em execução manual).
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.nomear.outputs.nome }}
-          path: receptor-rust/${{ steps.nomear.outputs.nome }}
+          name: binarios-${{ matrix.sufixo }}
+          path: |
+            ${{ steps.nomear.outputs.receptor }}
+            ${{ steps.nomear.outputs.emissor }}
 
-      # Quando a execução vem de uma tag, anexa o binário à Release.
+      # Quando a execução vem de uma tag, anexa os binários à Release.
       - name: Publicar na Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
-          files: receptor-rust/${{ steps.nomear.outputs.nome }}
+          files: |
+            ${{ steps.nomear.outputs.receptor }}
+            ${{ steps.nomear.outputs.emissor }}

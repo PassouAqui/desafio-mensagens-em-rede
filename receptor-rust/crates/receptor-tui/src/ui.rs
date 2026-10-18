@@ -262,4 +262,11 @@ mod testes {
         app.tela = Tela::Capturando;
         terminal.draw(|f| desenhar(f, &app)).unwrap(); // captura (vazia)
     }
+
+    #[test]
+    fn formata_bytes_humano() {
+        assert_eq!(humano(512 * 1024), "512 KB"); // < 1 MB cai em KB
+        assert_eq!(humano(5 * 1024 * 1024), "5 MB");
+        assert_eq!(humano(2 * 1024 * 1024 * 1024), "2.0 GB");
+    }
 }
