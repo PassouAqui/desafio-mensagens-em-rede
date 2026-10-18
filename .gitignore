@@ -2,3 +2,12 @@ node_modules/
 .claude/
 *.log
 scratch_*
+
+# Rust
+/receptor-rust/target/
+
+# Saídas geradas
+mensagens_http.csv
+mensagens_http_por_grupo.csv
+mensagens_recebidas.csv
+__pycache__/
