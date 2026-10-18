@@ -30,19 +30,22 @@ pub fn criar_socket() -> Result<UdpSocket, ErroReceptor> {
 }
 
 /// Laço de envio: uma frase por vez, no intervalo dado, até `parar` virar true.
-/// Reporta cada frase enviada pelo canal `tx`.
+/// Usa a lista `frases` informada; reporta cada frase enviada pelo canal `tx`.
 pub fn transmitir(
     socket: UdpSocket,
     destino: String,
     intervalo: Duration,
+    frases: Vec<String>,
     tx: Sender<String>,
     parar: Arc<AtomicBool>,
 ) {
+    if frases.is_empty() {
+        return; // nada para enviar
+    }
     let mut i = 0usize;
     while !parar.load(Ordering::Relaxed) {
-        let frase = FRASES[i % FRASES.len()];
-        if socket.send_to(frase.as_bytes(), &destino).is_ok() && tx.send(frase.to_string()).is_err()
-        {
+        let frase = &frases[i % frases.len()];
+        if socket.send_to(frase.as_bytes(), &destino).is_ok() && tx.send(frase.clone()).is_err() {
             break; // o outro lado do canal fechou
         }
         i += 1;

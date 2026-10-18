@@ -34,9 +34,6 @@ pub enum Modo {
     EmissorTeste,
 }
 
-/// Quantos campos a tela de configuração tem (modo + 3 específicos).
-const NUM_CAMPOS: usize = 4;
-
 /// Uma frase distinta recebida de um IP, com contagem e último horário.
 pub struct FraseAgrupada {
     pub texto: String,
@@ -57,6 +54,7 @@ pub struct App {
     pub buf_filtro: String,
     pub buf_endereco: String,
     pub buf_intervalo: String,
+    pub buf_frases: String,
     pub offset_horas: i64,
 
     // Estado do modo receptor.
@@ -101,6 +99,7 @@ impl App {
             buf_filtro: String::new(),
             buf_endereco: String::from("255.255.255.255"),
             buf_intervalo: String::from("2"),
+            buf_frases: String::new(),
             offset_horas: padrao.offset_horas,
             grupos: BTreeMap::new(),
             total: 0,
@@ -149,8 +148,11 @@ impl App {
                     self.iniciar_emissor();
                 }
             }
-            KeyCode::Up => self.campo = (self.campo + NUM_CAMPOS - 1) % NUM_CAMPOS,
-            KeyCode::Down | KeyCode::Tab => self.campo = (self.campo + 1) % NUM_CAMPOS,
+            KeyCode::Up => {
+                let n = self.num_campos();
+                self.campo = (self.campo + n - 1) % n;
+            }
+            KeyCode::Down | KeyCode::Tab => self.campo = (self.campo + 1) % self.num_campos(),
             KeyCode::Left | KeyCode::Right if self.campo == 0 => self.alternar_modo(),
             KeyCode::Backspace if self.campo > 0 => {
                 self.buffer_atual().pop();
@@ -238,21 +240,35 @@ impl App {
         }
     }
 
+    /// Número de campos na config: Receptor tem 4 (modo + 3), Emissor 5.
+    fn num_campos(&self) -> usize {
+        match self.modo {
+            Modo::Receptor => 4,
+            Modo::EmissorTeste => 5,
+        }
+    }
+
     fn alternar_modo(&mut self) {
         self.modo = match self.modo {
             Modo::Receptor => Modo::EmissorTeste,
             Modo::EmissorTeste => Modo::Receptor,
         };
+        // Se o campo selecionado não existe no novo modo, volta para o último.
+        let max = self.num_campos() - 1;
+        if self.campo > max {
+            self.campo = max;
+        }
     }
 
-    /// Buffer de texto do campo selecionado (só para campos 1..=3).
+    /// Buffer de texto do campo selecionado (só para campos 1 em diante).
     fn buffer_atual(&mut self) -> &mut String {
         match (self.campo, self.modo) {
             (1, _) => &mut self.buf_porta,
             (2, Modo::Receptor) => &mut self.buf_saida,
             (2, Modo::EmissorTeste) => &mut self.buf_endereco,
             (3, Modo::Receptor) => &mut self.buf_filtro,
-            _ => &mut self.buf_intervalo,
+            (3, Modo::EmissorTeste) => &mut self.buf_intervalo,
+            _ => &mut self.buf_frases,
         }
     }
 
@@ -384,6 +400,21 @@ impl App {
         };
         let destino = format!("{endereco}:{porta}");
 
+        // Frases: as que a pessoa digitou (separadas por ;) ou o conjunto padrão.
+        let frases: Vec<String> = {
+            let custom: Vec<String> = self
+                .buf_frases
+                .split(';')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if custom.is_empty() {
+                emissor::FRASES.iter().map(|s| s.to_string()).collect()
+            } else {
+                custom
+            }
+        };
+
         let (tx, rx) = mpsc::channel();
         let parar = Arc::new(AtomicBool::new(false));
         let parar_thread = parar.clone();
@@ -393,6 +424,7 @@ impl App {
                 socket,
                 destino_thread,
                 Duration::from_secs(intervalo),
+                frases,
                 tx,
                 parar_thread,
             );

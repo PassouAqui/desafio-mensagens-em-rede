@@ -21,11 +21,13 @@ fn emissor_transmite_e_reporta() {
     let (tx, rx) = mpsc::channel();
     let parar = Arc::new(AtomicBool::new(false));
     let parar_thread = parar.clone();
+    let frases: Vec<String> = FRASES.iter().map(|s| s.to_string()).collect();
     let handle = std::thread::spawn(move || {
         transmitir(
             socket,
             format!("127.0.0.1:{porta}"),
             Duration::from_millis(50),
+            frases,
             tx,
             parar_thread,
         );

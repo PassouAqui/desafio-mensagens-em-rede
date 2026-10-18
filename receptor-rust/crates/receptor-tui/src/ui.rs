@@ -49,15 +49,7 @@ fn campo(rotulo: &str, valor: &str, selecionado: bool) -> Paragraph<'static> {
 fn tela_config(f: &mut Frame, app: &App) {
     let linhas = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3), // título
-            Constraint::Length(3), // modo
-            Constraint::Length(3), // campo 1 (porta)
-            Constraint::Length(3), // campo 2
-            Constraint::Length(3), // campo 3
-            Constraint::Min(3),    // status
-            Constraint::Length(3), // ajuda
-        ])
+        .constraints(constraints_config(app))
         .split(f.area());
 
     f.render_widget(
@@ -66,49 +58,75 @@ fn tela_config(f: &mut Frame, app: &App) {
         linhas[0],
     );
 
-    let modo_txt = match app.modo {
-        Modo::Receptor => "Receptor (capturar) — modo da atividade",
-        Modo::EmissorTeste => "Emissor de teste (enviar) — só para testar em casa",
-    };
-    f.render_widget(
-        campo("Modo  (←/→ troca)", modo_txt, app.campo == 0),
-        linhas[1],
-    );
-    f.render_widget(
-        campo("Porta (atividade: 80)", &app.buf_porta, app.campo == 1),
-        linhas[2],
-    );
+    // Lista de campos (rótulo, valor) conforme o modo.
+    let campos = campos_config(app);
+    for (i, (rotulo, valor)) in campos.iter().enumerate() {
+        f.render_widget(campo(rotulo, valor, app.campo == i), linhas[i + 1]);
+    }
 
-    let (rot2, val2, rot3, val3) = match app.modo {
-        Modo::Receptor => (
-            "Arquivo de saída (CSV)",
-            &app.buf_saida,
-            "Filtro de IP (vazio = todos)",
-            &app.buf_filtro,
-        ),
-        Modo::EmissorTeste => (
-            "Endereço de destino (broadcast)",
-            &app.buf_endereco,
-            "Intervalo entre frases (segundos)",
-            &app.buf_intervalo,
-        ),
-    };
-    f.render_widget(campo(rot2, val2, app.campo == 2), linhas[3]);
-    f.render_widget(campo(rot3, val3, app.campo == 3), linhas[4]);
-
+    let idx_status = campos.len() + 1;
     f.render_widget(
         Paragraph::new(app.status.clone())
             .block(bloco("Status"))
             .wrap(Wrap { trim: true }),
-        linhas[5],
+        linhas[idx_status],
     );
     f.render_widget(
         Paragraph::new(
             "↑/↓: mover campo   ←/→: trocar modo   digite para editar   Enter: iniciar   Esc: sair",
         )
         .block(bloco("Ajuda")),
-        linhas[6],
+        linhas[idx_status + 1],
     );
+}
+
+/// Campos da configuração (rótulo, valor) de acordo com o modo escolhido.
+fn campos_config(app: &App) -> Vec<(String, String)> {
+    let modo_txt = match app.modo {
+        Modo::Receptor => "Receptor (capturar) — modo da atividade",
+        Modo::EmissorTeste => "Emissor de teste (enviar) — só para testar em casa",
+    };
+    let mut campos = vec![
+        (String::from("Modo  (←/→ troca)"), modo_txt.to_string()),
+        (String::from("Porta (atividade: 80)"), app.buf_porta.clone()),
+    ];
+    match app.modo {
+        Modo::Receptor => {
+            campos.push((
+                String::from("Arquivo de saída (CSV)"),
+                app.buf_saida.clone(),
+            ));
+            campos.push((
+                String::from("Filtro de IP (vazio = todos)"),
+                app.buf_filtro.clone(),
+            ));
+        }
+        Modo::EmissorTeste => {
+            campos.push((
+                String::from("Endereço de destino (broadcast)"),
+                app.buf_endereco.clone(),
+            ));
+            campos.push((
+                String::from("Intervalo entre frases (segundos)"),
+                app.buf_intervalo.clone(),
+            ));
+            campos.push((
+                String::from("Frases (separe com ;  — vazio = padrão)"),
+                app.buf_frases.clone(),
+            ));
+        }
+    }
+    campos
+}
+
+/// Constraints do layout da config: título + N campos + status + ajuda.
+fn constraints_config(app: &App) -> Vec<Constraint> {
+    let n = campos_config(app).len();
+    let mut c = vec![Constraint::Length(3)]; // título
+    c.extend(std::iter::repeat_n(Constraint::Length(3), n)); // campos
+    c.push(Constraint::Min(3)); // status
+    c.push(Constraint::Length(3)); // ajuda
+    c
 }
 
 fn tela_captura(f: &mut Frame, app: &App) {
