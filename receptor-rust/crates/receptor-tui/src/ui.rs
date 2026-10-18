@@ -59,15 +59,24 @@ fn tela_config(f: &mut Frame, app: &App) {
         .split(f.area());
 
     f.render_widget(
-        Paragraph::new("Receptor UDP broadcast — configuração").block(bloco("Desafio de mensagens")),
+        Paragraph::new("Receptor UDP broadcast — configuração")
+            .block(bloco("Desafio de mensagens")),
         linhas[0],
     );
     f.render_widget(
-        campo("Porta (o desafio usa 80)", &app.buf_porta, app.campo == Campo::Porta),
+        campo(
+            "Porta (o desafio usa 80)",
+            &app.buf_porta,
+            app.campo == Campo::Porta,
+        ),
         linhas[1],
     );
     f.render_widget(
-        campo("Arquivo de saída (CSV)", &app.buf_saida, app.campo == Campo::Saida),
+        campo(
+            "Arquivo de saída (CSV)",
+            &app.buf_saida,
+            app.campo == Campo::Saida,
+        ),
         linhas[2],
     );
     f.render_widget(
@@ -85,8 +94,10 @@ fn tela_config(f: &mut Frame, app: &App) {
         linhas[4],
     );
     f.render_widget(
-        Paragraph::new("↑/↓ ou Tab: mover campo    digite para editar    Enter: iniciar    Esc: sair")
-            .block(bloco("Ajuda")),
+        Paragraph::new(
+            "↑/↓ ou Tab: mover campo    digite para editar    Enter: iniciar    Esc: sair",
+        )
+        .block(bloco("Ajuda")),
         linhas[5],
     );
 }
@@ -192,7 +203,9 @@ fn tela_captura(f: &mut Frame, app: &App) {
         ),
     };
     f.render_widget(
-        Paragraph::new(texto_ajuda).style(estilo_ajuda).block(bloco("Ajuda")),
+        Paragraph::new(texto_ajuda)
+            .style(estilo_ajuda)
+            .block(bloco("Ajuda")),
         vertical[2],
     );
 }
@@ -203,7 +216,6 @@ mod testes {
     use crate::app::App;
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
-
 
     #[test]
     fn desenha_as_duas_telas_sem_panico() {

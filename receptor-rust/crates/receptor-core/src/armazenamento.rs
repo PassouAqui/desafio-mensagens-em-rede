@@ -54,8 +54,8 @@ pub fn gravar_identificacoes(
 
 /// Evita quebra de CSV e injeção de fórmula ao abrir no Excel.
 fn csv_safe(v: &str) -> String {
-    let mut s = v.replace(|c| c == '\n' || c == '\r', " ").replace(';', ",");
-    if s.starts_with(|c| matches!(c, '=' | '+' | '-' | '@')) {
+    let mut s = v.replace(['\n', '\r'], " ").replace(';', ",");
+    if s.starts_with(['=', '+', '-', '@']) {
         s.insert(0, '\'');
     }
     s

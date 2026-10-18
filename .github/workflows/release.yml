@@ -1,0 +1,60 @@
+name: Release automática
+
+# A cada push na main, o release-please acompanha os commits (padrão
+# Conventional Commits: feat:, fix:, ...) e mantém um "PR de release" aberto.
+# Ao fazer merge desse PR, ele cria a tag + a Release; então o job de build
+# compila os binários e anexa na Release.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-24.04
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: rp
+
+  build:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            nome: receptor-linux
+            binario: receptor
+          - os: macos-latest
+            nome: receptor-macos
+            binario: receptor
+          - os: windows-latest
+            nome: receptor-windows.exe
+            binario: receptor.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Compilar (release)
+        working-directory: receptor-rust
+        run: cargo build --release
+
+      - name: Renomear binário por sistema
+        shell: bash
+        working-directory: receptor-rust
+        run: cp "target/release/${{ matrix.binario }}" "${{ matrix.nome }}"
+
+      - name: Anexar binário à Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.release-please.outputs.tag_name }}
+          files: receptor-rust/${{ matrix.nome }}

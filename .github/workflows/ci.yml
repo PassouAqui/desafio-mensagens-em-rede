@@ -1,0 +1,30 @@
+name: CI
+
+# Portões de qualidade (Capítulo 2 do guia de boas práticas): formatação,
+# clippy sem avisos e testes. Roda em cada push na main e em cada PR.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verificar:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: receptor-rust
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Formatação
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (sem avisos)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Testes
+        run: cargo test

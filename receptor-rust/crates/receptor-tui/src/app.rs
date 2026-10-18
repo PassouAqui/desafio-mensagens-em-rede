@@ -164,7 +164,8 @@ impl App {
                 if let Some(ip) = self.ip_selecionado() {
                     let atual = self.identificacoes.get(&ip).cloned().unwrap_or_default();
                     self.editando_nome = Some(atual);
-                    self.status = String::from("Digite o nome do grupo e Enter para salvar (Esc cancela).");
+                    self.status =
+                        String::from("Digite o nome do grupo e Enter para salvar (Esc cancela).");
                 }
             }
             KeyCode::Char('i') | KeyCode::Char('I') => self.nerd = !self.nerd,
