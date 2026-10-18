@@ -1,11 +1,22 @@
-[package]
-name = "receptor"
-version = "0.1.0"
-edition = "2021"
+# Workspace: separa a LÓGICA (receptor-core) da INTERFACE (receptor-tui).
+# Inspirado na organização em crates/ do repositório ai-memory.
+[workspace]
+resolver = "2"
+members = ["crates/receptor-core", "crates/receptor-tui"]
 
-# Sem dependências externas: usa apenas a biblioteca padrão.
-# Compila offline com `cargo build --release`.
-[dependencies]
+# Metadados compartilhados por todos os crates (cada um usa `.workspace = true`).
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/Jpdsf/desafio-mensagens-em-rede"
+
+# Dependências declaradas uma vez e reaproveitadas pelos crates.
+[workspace.dependencies]
+receptor-core = { path = "crates/receptor-core" }
+socket2 = "0.5"
+ratatui = "0.29"
+crossterm = "0.28"
 
 [profile.release]
 opt-level = 3

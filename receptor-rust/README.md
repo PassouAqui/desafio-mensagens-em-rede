@@ -1,83 +1,93 @@
-# Receptor UDP broadcast (Rust)
+# Receptor UDP broadcast (Rust) — com interface de terminal
 
-Receptor do desafio: escuta a porta de broadcast (padrão **80**), mostra na tela
-um painel que se atualiza a cada pacote (agrupado por **IP de origem**) e grava
-um CSV. Não envia nada — isso é papel do emissor. **Só usa a biblioteca padrão
-do Rust** (nenhuma dependência), então compila offline.
+Receptor do desafio: escuta mensagens UDP enviadas em **broadcast** (o desafio
+usa a porta **80**), mostra um **painel em tempo real** agrupado por IP de
+origem e grava um CSV. Não envia nada — isso é papel do emissor.
+
+## Organização (workspace)
+
+O projeto é um *workspace* Cargo, separando a lógica da interface (inspirado na
+organização em `crates/` do projeto [ai-memory](https://github.com/akitaonrails/ai-memory)):
+
+```
+receptor-rust/
+├── Cargo.toml                      # workspace: membros, deps e metadados comuns
+└── crates/
+    ├── receptor-core/              # LÓGICA (biblioteca, sem interface)
+    │   └── src/
+    │       ├── lib.rs              # junta os módulos
+    │       ├── config.rs           # o que capturar / onde salvar
+    │       ├── mensagem.rs          # tipo Mensagem + extração da frase
+    │       ├── captura.rs           # socket UDP (socket2) + laço de recebimento
+    │       ├── armazenamento.rs     # gravação em CSV
+    │       └── tempo.rs             # horário local sem dependências
+    └── receptor-tui/               # INTERFACE (binário "receptor")
+        └── src/
+            ├── main.rs             # terminal + laço principal (ratatui/crossterm)
+            ├── app.rs              # estado e reação às teclas
+            └── ui.rs               # desenho das telas
+```
+
+Por que separar: a lógica (`receptor-core`) pode ser testada sozinha (`cargo test
+-p receptor-core`) e reusada por outra interface no futuro; a TUI
+(`receptor-tui`) só cuida de desenhar e ler teclas.
 
 ## Baixar pronto (sem instalar Rust)
 
-Há um workflow do GitHub Actions (`.github/workflows/release-receptor.yml`) que
-compila o binário para **Windows, Mac e Linux** e anexa na página de **Releases**
-do repositório. Para gerar:
+O workflow `.github/workflows/release-receptor.yml` compila para Windows, Mac e
+Linux e publica na aba **Releases**. Para gerar uma versão:
 
-1. Envie uma tag de versão:
-   ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
-2. O Actions compila os três e publica em **Releases** (aba do repositório).
-3. Cada pessoa do grupo baixa o arquivo do seu sistema (`receptor-windows.exe`,
-   `receptor-macos`, `receptor-linux`) — sem instalar Rust.
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
 
-Sem tag, dá para rodar o workflow manualmente (aba **Actions** → **Run
-workflow**) e baixar os binários em **Artifacts**.
-
-No Mac/Linux, depois de baixar, dê permissão de execução: `chmod +x receptor-macos`.
+Depois, cada pessoa baixa o binário do seu sistema em **Releases**
+(`receptor-windows.exe`, `receptor-macos`, `receptor-linux`). No Mac/Linux:
+`chmod +x receptor-macos`.
 
 ## Compilar você mesmo
 
-Precisa do Rust instalado (`rustup`, de https://rustup.rs). Dentro desta pasta:
+Com o Rust instalado (`rustup`, de https://rustup.rs), dentro de `receptor-rust/`:
 
 ```bash
 cargo build --release
 ```
 
-O binário fica em `target/release/receptor` (Linux/Mac) ou
-`target\release\receptor.exe` (Windows). Dá para copiar só esse arquivo para a
-máquina do dia — ele roda sozinho, sem instalar nada.
+O binário fica em `target/release/receptor` (ou `receptor.exe` no Windows).
 
 ## Rodar
 
-A porta 80 é privilegiada, então precisa de permissão de administrador:
+A porta 80 é privilegiada, então precisa de administrador:
 
 ```bash
 # Linux / Mac
 sudo ./target/release/receptor
-
-# Windows (PowerShell como administrador)
-.\target\release\receptor.exe
+# Windows: abra o PowerShell como administrador e rode o .exe
 ```
 
-Deixe rodando; cada frase recebida aparece na hora e vai para o CSV
-(`mensagens_recebidas.csv`). Ctrl+C para sair.
+Abre a **tela de configuração**:
 
-## Opções
+- **↑/↓ ou Tab** move entre os campos; **digite** para editar.
+- **Porta** — padrão 80.
+- **Arquivo de saída (CSV)** — onde salvar.
+- **Filtro de IP** — vazio = todos; preencha para capturar só um IP.
+- **Enter** inicia; **Esc** sai.
 
-| Opção | Padrão | Para quê |
-|---|---|---|
-| `--porta N` | `80` | Testar em outra porta (ex.: `--porta 8080` roda sem sudo) |
-| `--utc-offset H` | `-3` | Fuso do horário exibido (Teresina/Brasília = -3) |
-| `--saida arq.csv` | `mensagens_recebidas.csv` | Caminho do CSV |
+Na **tela de captura**, as mensagens aparecem em tempo real, agrupadas por IP,
+com contagem de repetições e horário. **Esc/c** volta à configuração, **q** sai.
 
-Exemplo de teste sem sudo (porta alta):
+### Testar sem sudo
+
+Rode numa porta alta e mande pacotes de teste para ela:
 
 ```bash
-cargo run --release -- --porta 8080
+cargo run --release           # na tela, troque a porta para 8080
 ```
 
 ## O que ele faz com a mensagem
 
-- Texto puro → mostra a frase.
+- Texto puro → mostra a frase (`frase`).
 - JSON com chave conhecida (`frase`, `mensagem`, `message`, `texto`, `text`) →
-  extrai o valor.
-- Qualquer outro formato → mostra o conteúdo bruto, marcado como
-  `[bruto — inspecionar]` (nada é descartado; um texto estranho já é pista).
-
-## Observações
-
-- O binário ainda não foi compilado/testado no ambiente onde foi escrito. Ao
-  rodar `cargo build` pela primeira vez, se aparecer algum erro, guarde a
-  mensagem — ela diz a linha exata a ajustar.
-- Para receber o broadcast, a máquina precisa estar na mesma rede dos outros
-  grupos (é o cenário garantido pelo professor).
+  extrai o valor (`frase`).
+- Qualquer outro formato → mostra o conteúdo bruto (`bruto`); nada é descartado.

@@ -1,0 +1,16 @@
+[package]
+name = "receptor-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Interface de terminal (TUI) para configurar e ver as mensagens em tempo real."
+
+# O binário se chama "receptor" (o workflow de release espera esse nome).
+[[bin]]
+name = "receptor"
+path = "src/main.rs"
+
+[dependencies]
+receptor-core.workspace = true
+ratatui.workspace = true
+crossterm.workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "receptor-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lógica do receptor: socket UDP, parsing das mensagens, horário e CSV."
+
+[dependencies]
+socket2.workspace = true

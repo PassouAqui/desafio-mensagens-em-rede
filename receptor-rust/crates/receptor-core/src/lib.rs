@@ -1,0 +1,13 @@
+//! Lógica do receptor, independente de interface.
+//!
+//! - [`config`]: o que capturar e onde salvar.
+//! - [`mensagem`]: o tipo de mensagem e a extração da frase.
+//! - [`captura`]: o socket UDP que recebe o broadcast.
+//! - [`armazenamento`]: gravação em CSV.
+//! - [`tempo`]: horário local a partir do relógio do sistema.
+
+pub mod armazenamento;
+pub mod captura;
+pub mod config;
+pub mod mensagem;
+pub mod tempo;
