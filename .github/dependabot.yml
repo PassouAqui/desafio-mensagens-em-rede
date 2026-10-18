@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # Mantém as GitHub Actions do workflow sempre em versões recentes
+  # (abre PRs automáticos — foi o que teria evitado o aviso de Node 20).
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # Mantém as dependências Rust do receptor (ratatui, crossterm, socket2) atualizadas.
+  - package-ecosystem: cargo
+    directory: "/receptor-rust"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
