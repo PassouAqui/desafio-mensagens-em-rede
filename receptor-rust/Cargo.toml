@@ -14,7 +14,7 @@ repository = "https://github.com/Jpdsf/desafio-mensagens-em-rede"
 # Dependências declaradas uma vez e reaproveitadas pelos crates.
 [workspace.dependencies]
 receptor-core = { path = "crates/receptor-core" }
-socket2 = "0.5"
+socket2 = "0.6"
 ratatui = "0.29"
 crossterm = "0.28"
 thiserror = "2"
