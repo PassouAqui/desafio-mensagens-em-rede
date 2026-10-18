@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             nome: receptor-linux
             binario: receptor
           - os: macos-latest
@@ -27,7 +27,7 @@ jobs:
             binario: receptor.exe
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -41,7 +41,7 @@ jobs:
         run: cp "target/release/${{ matrix.binario }}" "${{ matrix.nome }}"
 
       # Disponível para download na aba Actions (inclusive em execução manual).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.nome }}
           path: receptor-rust/${{ matrix.nome }}
@@ -49,6 +49,6 @@ jobs:
       # Quando a execução vem de uma tag, anexa o binário à Release.
       - name: Publicar na Release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: receptor-rust/${{ matrix.nome }}
