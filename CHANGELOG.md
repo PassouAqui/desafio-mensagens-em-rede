@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.4.0...receptor-v0.5.0) (2026-10-18)
+
+
+### Features
+
+* emissor de teste, caminho do CSV na tela e versao no nome dos binarios ([16c65f6](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/16c65f62950b36cd96c88722015d2739f811c358))
+* publica emissor-teste nas releases e adiciona testes de integracao ([72d1afb](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/72d1afb65a9bd41d949f18c280011d29ded2f3f5))
+
 ## [0.4.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.3.0...receptor-v0.4.0) (2026-10-18)
 
 
