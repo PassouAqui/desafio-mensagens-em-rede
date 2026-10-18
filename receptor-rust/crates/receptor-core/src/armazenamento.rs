@@ -1,5 +1,6 @@
 //! Gravação das mensagens em CSV, uma linha por mensagem.
 
+use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -36,6 +37,19 @@ impl Csv {
         )?;
         self.arquivo.flush()
     }
+}
+
+/// Reescreve o CSV de identificações (IP -> nome do grupo deduzido).
+pub fn gravar_identificacoes(
+    caminho: &Path,
+    identificacoes: &BTreeMap<String, String>,
+) -> std::io::Result<()> {
+    let mut arquivo = File::create(caminho)?;
+    writeln!(arquivo, "ip;grupo_identificado")?;
+    for (ip, nome) in identificacoes {
+        writeln!(arquivo, "{};{}", csv_safe(ip), csv_safe(nome))?;
+    }
+    arquivo.flush()
 }
 
 /// Evita quebra de CSV e injeção de fórmula ao abrir no Excel.

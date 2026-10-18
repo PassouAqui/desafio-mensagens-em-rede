@@ -38,8 +38,8 @@ O workflow `.github/workflows/release-receptor.yml` compila para Windows, Mac e
 Linux e publica na aba **Releases**. Para gerar uma versão:
 
 ```bash
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 Depois, cada pessoa baixa o binário do seu sistema em **Releases**
@@ -74,8 +74,17 @@ Abre a **tela de configuração**:
 - **Filtro de IP** — vazio = todos; preencha para capturar só um IP.
 - **Enter** inicia; **Esc** sai.
 
-Na **tela de captura**, as mensagens aparecem em tempo real, agrupadas por IP,
-com contagem de repetições e horário. **Esc/c** volta à configuração, **q** sai.
+### Tela de captura (duas colunas, tempo real)
+
+- **Esquerda:** lista de grupos (IPs). **↑/↓** seleciona.
+- **Direita:** frases do grupo selecionado. **PgUp/PgDn** rola.
+- **Enter:** dá um nome ao grupo (o que você deduziu). Ele ganha um ✓ e o nome,
+  e isso é salvo em `<saída>_identificacoes.csv`. É o seu painel de identificação.
+- **i:** liga/desliga ícones Nerd Font (desligado usa símbolos simples que
+  funcionam em qualquer terminal).
+- **Esc:** volta para a configuração.
+
+Frases em formato não reconhecido aparecem em vermelho, marcadas para inspeção.
 
 ### Testar sem sudo
 

@@ -1,7 +1,7 @@
 //! Renderização das telas com ratatui.
 
 use ratatui::layout::{Constraint, Direction, Layout};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::Frame;
@@ -23,6 +23,16 @@ fn bloco(titulo: &str) -> Block<'static> {
         .title(titulo.to_string())
 }
 
+/// Ícones (grupo, identificado, bruto). Nerd Font quando ligado; símbolos
+/// simples e universais como fallback.
+fn icones(nerd: bool) -> (&'static str, &'static str, &'static str) {
+    if nerd {
+        ("\u{f0e8}", "\u{f00c}", "\u{f071}")
+    } else {
+        ("●", "✓", "⚠")
+    }
+}
+
 fn campo(rotulo: &str, valor: &str, selecionado: bool) -> Paragraph<'static> {
     let estilo = if selecionado {
         Style::default().fg(Color::Black).bg(Color::Cyan)
@@ -39,12 +49,12 @@ fn tela_config(f: &mut Frame, app: &App) {
     let linhas = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3), // título
-            Constraint::Length(3), // porta
-            Constraint::Length(3), // saída
-            Constraint::Length(3), // filtro
-            Constraint::Min(3),    // status
-            Constraint::Length(3), // ajuda
+            Constraint::Length(3),
+            Constraint::Length(3),
+            Constraint::Length(3),
+            Constraint::Length(3),
+            Constraint::Min(3),
+            Constraint::Length(3),
         ])
         .split(f.area());
 
@@ -82,52 +92,125 @@ fn tela_config(f: &mut Frame, app: &App) {
 }
 
 fn tela_captura(f: &mut Frame, app: &App) {
-    let linhas = Layout::default()
+    let (ic_grupo, ic_ok, ic_bruto) = icones(app.nerd);
+
+    let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(3), // cabeçalho
-            Constraint::Min(3),    // lista
-            Constraint::Length(3), // ajuda
+            Constraint::Min(3),    // corpo (duas colunas)
+            Constraint::Length(3), // ajuda / campo de identificação
         ])
         .split(f.area());
 
     f.render_widget(
         Paragraph::new(format!(
-            "Total recebido: {}     IPs distintos: {}",
+            "Total recebido: {}     IPs: {}     Identificados: {}",
             app.total,
-            app.grupos.len()
+            app.grupos.len(),
+            app.identificacoes.len()
         ))
         .block(bloco("Capturando (tempo real)")),
-        linhas[0],
+        vertical[0],
     );
 
-    let mut texto: Vec<Line> = Vec::new();
+    let colunas = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(38), Constraint::Min(20)])
+        .split(vertical[1]);
+
+    // Coluna esquerda: lista de IPs (grupos), com seleção e identificação.
+    let mut itens: Vec<Line> = Vec::new();
     if app.grupos.is_empty() {
-        texto.push(Line::from("Aguardando mensagens..."));
+        itens.push(Line::from("Aguardando mensagens..."));
     }
-    for (ip, msgs) in &app.grupos {
-        texto.push(Line::from(Span::styled(
-            format!("● {ip}   ({} frases distintas)", msgs.len()),
-            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
-        )));
-        for fr in msgs {
-            let marca = if fr.tipo == Tipo::Bruto { "[bruto] " } else { "" };
-            texto.push(Line::from(format!(
-                "    [{}] (x{}) {marca}{}",
-                fr.ultimo, fr.vezes, fr.texto
-            )));
-        }
-        texto.push(Line::from(""));
+    for (i, (ip, msgs)) in app.grupos.iter().enumerate() {
+        let selecionado = i == app.ip_sel;
+        let nome = app.identificacoes.get(ip);
+        let rotulo = match nome {
+            Some(n) => format!("{ic_ok} {ip}  [{n}]"),
+            None => format!("{ic_grupo} {ip} ({})", msgs.len()),
+        };
+        let estilo = if selecionado {
+            Style::default().fg(Color::Black).bg(Color::Cyan)
+        } else if nome.is_some() {
+            Style::default().fg(Color::Green)
+        } else {
+            Style::default()
+        };
+        itens.push(Line::from(Span::styled(rotulo, estilo)));
     }
     f.render_widget(
-        Paragraph::new(texto)
-            .block(bloco("Mensagens por IP de origem"))
-            .wrap(Wrap { trim: false }),
-        linhas[1],
+        Paragraph::new(itens).block(bloco("Grupos (IPs) — ↑/↓")),
+        colunas[0],
     );
 
+    // Coluna direita: frases do IP selecionado.
+    let ip_sel = app.ip_selecionado();
+    let titulo_dir = match &ip_sel {
+        Some(ip) => format!("Frases de {ip}"),
+        None => String::from("Frases"),
+    };
+    let mut dir: Vec<Line> = Vec::new();
+    if let Some(ip) = &ip_sel {
+        if let Some(msgs) = app.grupos.get(ip) {
+            for fr in msgs {
+                let (marca, cor) = if fr.tipo == Tipo::Bruto {
+                    (format!("{ic_bruto} "), Color::Red)
+                } else {
+                    (String::new(), Color::White)
+                };
+                dir.push(Line::from(Span::styled(
+                    format!("[{}] (x{}) {marca}{}", fr.ultimo, fr.vezes, fr.texto),
+                    Style::default().fg(cor),
+                )));
+            }
+        }
+    }
+    if dir.is_empty() {
+        dir.push(Line::from("Selecione um grupo à esquerda."));
+    }
     f.render_widget(
-        Paragraph::new(app.status.clone()).block(bloco("Ajuda")),
-        linhas[2],
+        Paragraph::new(dir)
+            .block(bloco(&titulo_dir))
+            .wrap(Wrap { trim: false })
+            .scroll((app.scroll, 0)),
+        colunas[1],
     );
+
+    // Rodapé: campo de identificação (se estiver digitando) ou a barra de ajuda.
+    let (texto_ajuda, estilo_ajuda) = match &app.editando_nome {
+        Some(nome) => (
+            format!("Nome do grupo: {nome}_     Enter: salvar     Esc: cancelar"),
+            Style::default().fg(Color::Black).bg(Color::Yellow),
+        ),
+        None => (
+            String::from(
+                "↑/↓: escolher grupo   Enter: identificar   PgUp/PgDn: rolar   i: ícones   Esc: voltar",
+            ),
+            Style::default(),
+        ),
+    };
+    f.render_widget(
+        Paragraph::new(texto_ajuda).style(estilo_ajuda).block(bloco("Ajuda")),
+        vertical[2],
+    );
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::app::App;
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+
+
+    #[test]
+    fn desenha_as_duas_telas_sem_panico() {
+        let mut app = App::new();
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|f| desenhar(f, &app)).unwrap(); // configuração
+        app.tela = Tela::Capturando;
+        terminal.draw(|f| desenhar(f, &app)).unwrap(); // captura (vazia)
+    }
 }
