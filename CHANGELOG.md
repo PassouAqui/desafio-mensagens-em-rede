@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.8.1...receptor-v0.9.0) (2026-10-19)
+
+
+### Features
+
+* CSV guarda tamanho, alertas e o payload exato em hexadecimal ([c88cd25](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/c88cd25e5de918158e48f616c788b33e9ea1cf87))
+* guarda o payload original e sinaliza informação escondida no receptor ([855d8c3](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/855d8c36c58f2b7bf913bda619b4cbc86a779cb7))
+* guarda o payload original e sinaliza o que pode estar escondido ([68dd8a2](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/68dd8a205473750b19e610c022e0a2c62562a359))
+* horario com milissegundos para as mensagens recebidas ([a8b5cf5](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/a8b5cf51f0a635dbc13adbf0442f6dee80a53ac5))
+* painel e dossie mostram alertas e agrupam pelo payload exato ([403081d](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/403081d1ae84aa7e7df3efeafa43489685c34aa1))
+
+
+### Performance Improvements
+
+* agrupa mensagens por indice em HashMap em vez de busca linear ([c270186](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/c270186891de2a5b2f778c1de694604bfed2769d))
+
 ## [0.8.1](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.8.0...receptor-v0.8.1) (2026-10-19)
 
 
