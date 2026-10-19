@@ -125,6 +125,9 @@ Pontos importantes:
 ## O que ele faz com a mensagem
 
 - Texto puro → mostra a frase (`frase`).
-- JSON com chave conhecida (`frase`, `mensagem`, `message`, `texto`, `text`) →
-  extrai o valor (`frase`).
-- Qualquer outro formato → mostra o conteúdo bruto (`bruto`); nada é descartado.
+- JSON com chave conhecida (`frase`, `mensagem`, `message`, `texto`, `text`) no
+  nível de cima → extrai o valor (`frase`), já decodificando escapes como `\u00ea`.
+- Qualquer outro formato (inclusive JSON inválido ou aninhado) → mostra o
+  conteúdo bruto (`bruto`); nada é descartado.
+- Caracteres de controle (ex.: sequências ANSI com ESC) viram marcas visíveis como
+  `\x1b`, para não afetarem o terminal de quem abrir o CSV.
