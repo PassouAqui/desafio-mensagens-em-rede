@@ -4,6 +4,7 @@
 //! - [`mensagem`]: o tipo de mensagem e a extração da frase.
 //! - [`captura`]: o socket UDP que recebe o broadcast.
 //! - [`armazenamento`]: gravação em CSV.
+//! - [`formato`]: hexdump e JSON formatado para exibir o payload original.
 //! - [`tempo`]: horário local a partir do relógio do sistema.
 
 pub mod armazenamento;
@@ -12,6 +13,7 @@ pub mod config;
 pub mod dossie;
 pub mod emissor;
 pub mod error;
+pub mod formato;
 pub mod mensagem;
 pub mod recursos;
 pub mod tempo;
