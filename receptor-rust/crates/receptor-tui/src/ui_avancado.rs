@@ -13,7 +13,9 @@ use ratatui::Frame;
 use receptor_core::formato::{hexdump, json_formatado};
 use receptor_core::mensagem::Tipo;
 
-use crate::app::{Aba, App, Foco, FraseAgrupada};
+use receptor_core::sessao::MensagemAgrupada;
+
+use crate::app::{Aba, App, Foco};
 use crate::historico::{Serie, AMOSTRAS};
 use crate::tema::{self, bloco};
 use crate::ui::{humano, so_hora_ms};
@@ -55,12 +57,7 @@ fn cabecalho(f: &mut Frame, app: &App, area: Rect) {
         segundos / 60 % 60,
         segundos % 60
     );
-    let alertas: usize = app
-        .grupos
-        .values()
-        .flatten()
-        .filter(|m| !m.alertas.is_empty())
-        .count();
+    let alertas = app.sessao.com_alerta();
     let linha = Line::from(vec![
         Span::styled(
             " Receptor ",
@@ -74,12 +71,12 @@ fn cabecalho(f: &mut Frame, app: &App, area: Rect) {
             app.porta_captura
         )),
         Span::styled(
-            format!("{} msgs", app.total),
+            format!("{} msgs", app.sessao.total),
             Style::default().fg(tema::SECUNDARIA),
         ),
         Span::raw(" · "),
         Span::styled(
-            format!("{} IPs", app.grupos.len()),
+            format!("{} IPs", app.sessao.grupos.len()),
             Style::default().fg(tema::SECUNDARIA),
         ),
         Span::raw(" · "),
@@ -99,6 +96,7 @@ fn cabecalho(f: &mut Frame, app: &App, area: Rect) {
 fn coluna_ips(f: &mut Frame, app: &App, area: Rect) {
     let em_foco = app.foco == Foco::Ips;
     let itens: Vec<ListItem> = app
+        .sessao
         .grupos
         .iter()
         .map(|(ip, msgs)| {
@@ -114,7 +112,7 @@ fn coluna_ips(f: &mut Frame, app: &App, area: Rect) {
                 ));
             }
             let mut linhas = vec![Line::from(spans)];
-            if let Some(nome) = app.identificacoes.get(ip) {
+            if let Some(nome) = app.sessao.identificacoes.get(ip) {
                 linhas.push(Line::styled(
                     format!("  ✓ {nome}"),
                     Style::default().fg(tema::SUCESSO),
@@ -161,7 +159,7 @@ fn coluna_mensagens(f: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-fn item_mensagem(m: &FraseAgrupada) -> ListItem<'static> {
+fn item_mensagem(m: &MensagemAgrupada) -> ListItem<'static> {
     let cor_texto = if m.tipo == Tipo::Bruto {
         tema::ERRO
     } else {
@@ -237,7 +235,7 @@ fn coluna_detalhe(f: &mut Frame, app: &App, area: Rect) {
 
 /// Linhas da aba escolhida para a mensagem. `largura` decide quantos bytes
 /// cabem por linha no hexdump.
-pub fn conteudo_aba(aba: Aba, m: &FraseAgrupada, largura: u16) -> Vec<Line<'static>> {
+pub fn conteudo_aba(aba: Aba, m: &MensagemAgrupada, largura: u16) -> Vec<Line<'static>> {
     match aba {
         Aba::Texto => {
             let mut linhas = vec![Line::raw(m.texto.clone()), Line::raw("")];
@@ -380,7 +378,7 @@ fn graficos(f: &mut Frame, app: &App, area: Rect) {
         rotulo_valor("porta", &app.porta_captura.to_string()),
         rotulo_valor("filtro", filtro),
         rotulo_valor("csv", &app.nome_csv),
-        rotulo_valor("nomeados", &app.identificacoes.len().to_string()),
+        rotulo_valor("nomeados", &app.sessao.identificacoes.len().to_string()),
     ];
     f.render_widget(
         Paragraph::new(captura).block(bloco("captura", false)),
