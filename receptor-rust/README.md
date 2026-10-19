@@ -124,10 +124,39 @@ Pontos importantes:
 
 ## O que ele faz com a mensagem
 
-- Texto puro → mostra a frase (`frase`).
+Regra: **guardar o original, mostrar o interpretado, sinalizar o suspeito.**
+Nenhuma mensagem é descartada, nem as vazias ou só com espaços.
+
+- **O original fica sempre salvo:** a coluna `payload_hex` do CSV traz os bytes
+  exatos do datagrama, e `tamanho_bytes`, o tamanho. O que a interpretação não
+  mostra continua lá.
+- Texto puro → mostra a frase inteira (`frase`), sem cortar espaços.
 - JSON com chave conhecida (`frase`, `mensagem`, `message`, `texto`, `text`) no
-  nível de cima → extrai o valor (`frase`), já decodificando escapes como `\u00ea`.
+  nível de cima → mostra o valor (`frase`), já decodificando escapes como `\u00ea`.
 - Qualquer outro formato (inclusive JSON inválido ou aninhado) → mostra o
-  conteúdo bruto (`bruto`); nada é descartado.
-- Caracteres de controle (ex.: sequências ANSI com ESC) viram marcas visíveis como
-  `\x1b`, para não afetarem o terminal de quem abrir o CSV.
+  conteúdo bruto (`bruto`).
+- Caracteres de controle (ex.: sequências ANSI com ESC) e invisíveis (largura
+  zero, bidi) viram marcas visíveis como `\x1b` e `\u{200b}`, para não afetarem
+  o terminal nem passarem despercebidos.
+- Horário com milissegundos, para dar para analisar o intervalo entre pacotes.
+
+### Alertas
+
+Quando algo pode estar escondido, a frase ganha `[ALERTA: ...]` em amarelo no
+painel, no dossiê e na coluna `alertas` do CSV:
+
+| Alerta | O que significa |
+|---|---|
+| `json-campos-extras(...)` | O JSON tem outros campos além da frase mostrada |
+| `json-varias-chaves(...)` | Mais de uma chave de frase; só a primeira é mostrada |
+| `espacos-nas-pontas` | Espaços ou tabs no começo/fim (podem codificar bits) |
+| `so-espacos` / `vazia` | Mensagem só com espaços, ou sem nenhum byte |
+| `invisiveis` | Largura zero, bidi (inverte o texto exibido), BOM... |
+| `controle` | ESC, BEL e outros caracteres de controle |
+| `alfabetos-misturados` | Palavra com letras latinas e cirílicas/gregas (homóglifos) |
+| `utf8-invalido` | Bytes fora do UTF-8 (aparecem como `�`; o original está no hex) |
+| `parece-codificado` | Trecho longo com cara de base64 ou hexadecimal |
+
+O receptor só vê o conteúdo que chega na porta escolhida. Mensagens em outras
+portas ou protocolos e campos do cabeçalho IP ficam de fora; para isso, rode o
+Wireshark em paralelo.
