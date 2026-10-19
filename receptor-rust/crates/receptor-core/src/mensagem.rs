@@ -30,47 +30,48 @@ pub struct Mensagem {
 
 const CHAVES: [&str; 5] = ["frase", "mensagem", "message", "texto", "text"];
 
-/// Extrai a frase. Texto puro vira [`Tipo::Frase`]; JSON com chave conhecida tem
-/// o valor extraído; o resto é devolvido bruto ([`Tipo::Bruto`]) — nada é descartado.
+/// Extrai a frase. Texto puro vira [`Tipo::Frase`]; JSON com chave conhecida no
+/// nível de cima tem o valor extraído (escapes como `\u00ea` já decodificados);
+/// o resto é devolvido bruto ([`Tipo::Bruto`]) — nada é descartado.
+///
+/// Caracteres de controle saem neutralizados (ver [`neutralizar_controles`]).
 pub fn extrair(bruto: &str) -> (String, Tipo) {
     let t = bruto.trim();
     if t.starts_with('{') {
-        for chave in CHAVES {
-            if let Some(v) = valor_json(t, chave) {
-                return (v, Tipo::Frase);
-            }
+        if let Some(v) = valor_conhecido(t) {
+            return (neutralizar_controles(&v), Tipo::Frase);
         }
-        return (t.to_string(), Tipo::Bruto);
+        return (neutralizar_controles(t), Tipo::Bruto);
     }
-    (t.to_string(), Tipo::Frase)
+    (neutralizar_controles(t), Tipo::Frase)
 }
 
-/// Busca simples de `"chave": "valor"` em um texto JSON, sem dependências.
-pub fn valor_json(payload: &str, chave: &str) -> Option<String> {
-    let needle = format!("\"{chave}\"");
-    let pos = payload.find(&needle)? + needle.len();
-    let resto = &payload[pos..];
-    let colon = resto.find(':')?;
-    let depois = resto[colon + 1..].trim_start();
-    let mut chars = depois.chars();
-    if chars.next()? != '"' {
-        return None; // só tratamos valores string
-    }
-    let mut out = String::new();
-    let mut esc = false;
-    for c in chars {
-        if esc {
-            out.push(c);
-            esc = false;
-        } else if c == '\\' {
-            esc = true;
-        } else if c == '"' {
-            return Some(out);
-        } else {
-            out.push(c);
+/// Troca caracteres de controle (ESC, BEL, CR, ...) por uma marca visível como
+/// `\x1b`. Um emissor malicioso poderia mandar sequências ANSI que, gravadas
+/// cruas no CSV, seriam executadas por quem abrisse o arquivo com `cat`. Assim
+/// a evidência fica registrada, mas sem efeito no terminal.
+pub fn neutralizar_controles(texto: &str) -> String {
+    let mut saida = String::with_capacity(texto.len());
+    for c in texto.chars() {
+        match c {
+            '\n' => saida.push_str("\\n"),
+            '\r' => saida.push_str("\\r"),
+            '\t' => saida.push_str("\\t"),
+            c if c.is_control() => saida.push_str(&format!("\\x{:02x}", u32::from(c))),
+            c => saida.push(c),
         }
     }
-    None
+    saida
+}
+
+/// Valor string da primeira chave conhecida de um objeto JSON válido.
+fn valor_conhecido(payload: &str) -> Option<String> {
+    let serde_json::Value::Object(objeto) = serde_json::from_str(payload).ok()? else {
+        return None;
+    };
+    CHAVES
+        .iter()
+        .find_map(|chave| objeto.get(*chave)?.as_str().map(str::to_string))
 }
 
 #[cfg(test)]
@@ -99,9 +100,51 @@ mod testes {
 
     #[test]
     fn valor_com_aspas_escapadas() {
-        assert_eq!(
-            valor_json(r#"{"frase":"diz \"oi\" pra todos"}"#, "frase").as_deref(),
-            Some(r#"diz "oi" pra todos"#)
-        );
+        let (t, _) = extrair(r#"{"frase":"diz \"oi\" pra todos"}"#);
+        assert_eq!(t, r#"diz "oi" pra todos"#);
+    }
+
+    #[test]
+    fn json_com_escape_unicode_e_decodificado() {
+        // `json.dumps` do Python gera assim por padrão (ensure_ascii).
+        let (t, tipo) = extrair(r#"{"frase":"voc\u00ea est\u00e1 aqui \ud83d\ude00"}"#);
+        assert_eq!(t, "você está aqui 😀");
+        assert_eq!(tipo, Tipo::Frase);
+    }
+
+    #[test]
+    fn json_invalido_ou_chave_aninhada_vira_bruto() {
+        for payload in [
+            r#"{"frase": sem aspas}"#,
+            r#"{"frase":"nunca fecha"#,
+            r#"{"x":{"frase":"aninhado"}}"#,
+            r#"{"frase":42}"#,
+        ] {
+            let (t, tipo) = extrair(payload);
+            assert_eq!(tipo, Tipo::Bruto, "{payload}");
+            assert_eq!(t, payload);
+        }
+    }
+
+    #[test]
+    fn caracteres_de_controle_viram_marca_visivel() {
+        let (t, tipo) = extrair("cor \x1b[31mVERMELHO\x1b[0m titulo \x1b]0;X\x07 fim");
+        assert_eq!(t, r"cor \x1b[31mVERMELHO\x1b[0m titulo \x1b]0;X\x07 fim");
+        assert_eq!(tipo, Tipo::Frase);
+        assert!(!t.chars().any(char::is_control));
+    }
+
+    #[test]
+    fn controles_dentro_do_json_e_no_bruto_tambem_sao_neutralizados() {
+        let (t, _) = extrair(r#"{"frase":"a\u001b[2Jb\nc"}"#);
+        assert_eq!(t, r"a\x1b[2Jb\nc");
+        let (t, tipo) = extrair("{\"x\":\"\x1b[2J\"}");
+        assert_eq!(tipo, Tipo::Bruto);
+        assert!(!t.chars().any(char::is_control));
+    }
+
+    #[test]
+    fn acentos_e_emoji_nao_sao_alterados() {
+        assert_eq!(neutralizar_controles("você está 😀"), "você está 😀");
     }
 }

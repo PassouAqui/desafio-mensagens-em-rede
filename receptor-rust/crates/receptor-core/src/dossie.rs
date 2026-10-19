@@ -1,11 +1,12 @@
 //! Geração do dossiê em PDF: um resumo da captura (grupos, identificações e
 //! frases) para você entregar/arquivar ao terminar.
 
-use std::fs::File;
-use std::io::BufWriter;
 use std::path::Path;
 
-use printpdf::{BuiltinFont, Mm, PdfDocument};
+use printpdf::{
+    BuiltinFont, Mm, Op, PdfDocument, PdfFontHandle, PdfPage, PdfParseErrorSeverity,
+    PdfSaveOptions, Point, Pt, TextItem,
+};
 
 use crate::error::ErroReceptor;
 
@@ -40,70 +41,62 @@ const RODAPE: f32 = 15.0;
 
 /// Gera o PDF do dossiê no caminho dado.
 pub fn gerar(caminho: &Path, dossie: &Dossie) -> Result<(), ErroReceptor> {
-    let erro_pdf = |e: printpdf::Error| ErroReceptor::Pdf(e.to_string());
+    let normal = BuiltinFont::Helvetica;
+    let negrito = BuiltinFont::HelveticaBold;
 
-    let (doc, pagina, camada) = PdfDocument::new("Dossie", Mm(LARGURA), Mm(ALTURA), "camada");
-    let normal = doc
-        .add_builtin_font(BuiltinFont::Helvetica)
-        .map_err(erro_pdf)?;
-    let negrito = doc
-        .add_builtin_font(BuiltinFont::HelveticaBold)
-        .map_err(erro_pdf)?;
-
-    let mut camada_atual = doc.get_page(pagina).get_layer(camada);
+    let mut paginas = Vec::new();
+    let mut ops = Vec::new();
     let mut y = TOPO;
 
-    camada_atual.use_text(
+    escrever(
+        &mut ops,
         "Dossie — Desafio de mensagens em rede",
         18.0,
-        Mm(MARGEM_X),
-        Mm(y),
-        &negrito,
+        y,
+        negrito,
     );
     y -= 9.0;
-    camada_atual.use_text(
-        format!(
+    escrever(
+        &mut ops,
+        &format!(
             "Periodo da captura: de {} ate {}",
             dossie.inicio, dossie.gerado_em
         ),
         10.0,
-        Mm(MARGEM_X),
-        Mm(y),
-        &normal,
+        y,
+        normal,
     );
     y -= 7.0;
     let identificados = dossie.grupos.iter().filter(|g| g.nome.is_some()).count();
-    camada_atual.use_text(
-        format!(
+    escrever(
+        &mut ops,
+        &format!(
             "Total de mensagens: {}    IPs: {}    Identificados: {}",
             dossie.total_mensagens,
             dossie.grupos.len(),
             identificados
         ),
         10.0,
-        Mm(MARGEM_X),
-        Mm(y),
-        &normal,
+        y,
+        normal,
     );
     y -= 10.0;
 
     for grupo in &dossie.grupos {
         if y < RODAPE + 20.0 {
-            let (p, c) = doc.add_page(Mm(LARGURA), Mm(ALTURA), "camada");
-            camada_atual = doc.get_page(p).get_layer(c);
+            paginas.push(nova_pagina(std::mem::take(&mut ops)));
             y = TOPO;
         }
         let cabecalho = match &grupo.nome {
             Some(n) => format!("IP {}  —  {}", grupo.ip, n),
             None => format!("IP {}  —  (nao identificado)", grupo.ip),
         };
-        camada_atual.use_text(cabecalho, 12.0, Mm(MARGEM_X), Mm(y), &negrito);
+        escrever(&mut ops, &cabecalho, 12.0, y, negrito);
         y -= 6.5;
 
         for fr in &grupo.frases {
             if y < RODAPE {
-                let (p, c) = doc.add_page(Mm(LARGURA), Mm(ALTURA), "camada");
-                camada_atual = doc.get_page(p).get_layer(c);
+                paginas.push(nova_pagina(std::mem::take(&mut ops)));
                 y = TOPO;
             }
             let marca = if fr.bruto { "[bruto] " } else { "" };
@@ -113,18 +106,51 @@ pub fn gerar(caminho: &Path, dossie: &Dossie) -> Result<(), ErroReceptor> {
                 fr.vezes,
                 truncar(&fr.texto, 95)
             );
-            camada_atual.use_text(linha, 10.0, Mm(MARGEM_X), Mm(y), &normal);
+            escrever(&mut ops, &linha, 10.0, y, normal);
             y -= 5.5;
         }
         y -= 4.0;
     }
+    paginas.push(nova_pagina(ops));
 
-    let arquivo = File::create(caminho).map_err(|origem| ErroReceptor::Arquivo {
+    let mut avisos = Vec::new();
+    let bytes = PdfDocument::new("Dossie")
+        .with_pages(paginas)
+        .save(&PdfSaveOptions::default(), &mut avisos);
+    if let Some(erro) = avisos
+        .iter()
+        .find(|a| a.severity == PdfParseErrorSeverity::Error)
+    {
+        return Err(ErroReceptor::Pdf(erro.msg.clone()));
+    }
+
+    std::fs::write(caminho, bytes).map_err(|origem| ErroReceptor::Arquivo {
         caminho: caminho.display().to_string(),
         origem,
-    })?;
-    doc.save(&mut BufWriter::new(arquivo)).map_err(erro_pdf)?;
-    Ok(())
+    })
+}
+
+/// Escreve uma linha de texto na altura `y` (mm), a partir da margem esquerda.
+fn escrever(ops: &mut Vec<Op>, texto: &str, tamanho: f32, y: f32, fonte: BuiltinFont) {
+    ops.extend([
+        Op::StartTextSection,
+        Op::SetTextCursor {
+            pos: Point::new(Mm(MARGEM_X), Mm(y)),
+        },
+        Op::SetFont {
+            font: PdfFontHandle::Builtin(fonte),
+            size: Pt(tamanho),
+        },
+        Op::ShowText {
+            items: vec![TextItem::Text(texto.to_string())],
+        },
+        Op::EndTextSection,
+    ]);
+}
+
+/// Fecha uma página A4 com as operações acumuladas.
+fn nova_pagina(ops: Vec<Op>) -> PdfPage {
+    PdfPage::new(Mm(LARGURA), Mm(ALTURA), ops)
 }
 
 /// Corta um texto muito longo para caber na linha do PDF.
