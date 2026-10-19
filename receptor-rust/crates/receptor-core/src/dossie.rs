@@ -16,6 +16,8 @@ pub struct FraseDossie {
     pub vezes: u32,
     pub ultimo: String,
     pub bruto: bool,
+    /// Rótulos dos alertas (ver [`crate::mensagem::rotulos`]); vazio se nenhum.
+    pub alertas: String,
 }
 
 /// Um grupo (IP de origem) e suas frases.
@@ -100,8 +102,13 @@ pub fn gerar(caminho: &Path, dossie: &Dossie) -> Result<(), ErroReceptor> {
                 y = TOPO;
             }
             let marca = if fr.bruto { "[bruto] " } else { "" };
+            let alerta = if fr.alertas.is_empty() {
+                String::new()
+            } else {
+                format!("  [ALERTA: {}]", fr.alertas)
+            };
             let linha = format!(
-                "  - [{}] (x{}) {marca}{}",
+                "  - [{}] (x{}) {marca}{}{alerta}",
                 fr.ultimo,
                 fr.vezes,
                 truncar(&fr.texto, 95)

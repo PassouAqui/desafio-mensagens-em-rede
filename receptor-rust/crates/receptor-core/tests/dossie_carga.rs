@@ -23,6 +23,7 @@ fn dossie_grande() -> Dossie {
             vezes: 1,
             ultimo: "2026-10-19T18:00:00-03:00".to_string(),
             bruto: i % 10 == 0,
+            alertas: String::new(),
         })
         .collect();
     Dossie {

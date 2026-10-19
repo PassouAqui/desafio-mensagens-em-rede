@@ -6,7 +6,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::Frame;
 
-use receptor_core::mensagem::Tipo;
+use receptor_core::mensagem::{rotulos, Tipo};
 
 use crate::app::{App, Modo, Tela};
 
@@ -219,10 +219,17 @@ fn tela_captura(f: &mut Frame, app: &App) {
                 } else {
                     (String::new(), Color::White)
                 };
-                dir.push(Line::from(Span::styled(
+                let mut linha = vec![Span::styled(
                     format!("[{}] (x{}) {marca}{}", fr.ultimo, fr.vezes, fr.texto),
                     Style::default().fg(cor),
-                )));
+                )];
+                if !fr.alertas.is_empty() {
+                    linha.push(Span::styled(
+                        format!("  [ALERTA: {}]", rotulos(&fr.alertas)),
+                        Style::default().fg(Color::Yellow),
+                    ));
+                }
+                dir.push(Line::from(linha));
             }
         }
     }

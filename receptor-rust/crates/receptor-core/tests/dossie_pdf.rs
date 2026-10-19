@@ -17,6 +17,7 @@ fn gera_um_pdf_valido() {
                     vezes: 5,
                     ultimo: "14:03".to_string(),
                     bruto: false,
+                    alertas: String::new(),
                 }],
             },
             GrupoDossie {
@@ -27,6 +28,7 @@ fn gera_um_pdf_valido() {
                     vezes: 3,
                     ultimo: "14:05".to_string(),
                     bruto: true,
+                    alertas: String::new(),
                 }],
             },
         ],

@@ -15,7 +15,7 @@ use receptor_core::captura::{criar_socket, escutar};
 use receptor_core::config::Config;
 use receptor_core::dossie::{self, Dossie, FraseDossie, GrupoDossie};
 use receptor_core::emissor;
-use receptor_core::mensagem::{Mensagem, Tipo};
+use receptor_core::mensagem::{rotulos, Alerta, Mensagem, Tipo};
 use receptor_core::recursos::{Monitor, Uso};
 use receptor_core::tempo::horario_iso;
 
@@ -36,10 +36,16 @@ pub enum Modo {
     EmissorTeste,
 }
 
-/// Uma frase distinta recebida de um IP, com contagem e último horário.
+/// Um payload distinto recebido de um IP, com contagem e último horário.
+///
+/// O agrupamento é pelo payload exato, não pelo texto: dois datagramas que só
+/// diferem num campo extra do JSON ou num espaço no fim ficam em linhas
+/// separadas.
 pub struct FraseAgrupada {
+    pub payload: Vec<u8>,
     pub texto: String,
     pub tipo: Tipo,
+    pub alertas: Vec<Alerta>,
     pub vezes: u32,
     pub ultimo: String,
 }
@@ -222,6 +228,7 @@ impl App {
                         vezes: f.vezes,
                         ultimo: f.ultimo.clone(),
                         bruto: f.tipo == Tipo::Bruto,
+                        alertas: rotulos(&f.alertas),
                     })
                     .collect(),
             })
@@ -515,16 +522,22 @@ impl App {
             for m in novas {
                 self.total += 1;
                 if let Some(csv) = &mut self.csv {
-                    let _ = csv.gravar(&m);
+                    if let Err(e) = csv.gravar(&m) {
+                        self.status = format!(
+                            "ERRO ao gravar o CSV (mensagens podem faltar no arquivo): {e}"
+                        );
+                    }
                 }
                 let lista = self.grupos.entry(m.ip_origem.clone()).or_default();
-                if let Some(pos) = lista.iter().position(|f| f.texto == m.texto) {
+                if let Some(pos) = lista.iter().position(|f| f.payload == m.payload) {
                     lista[pos].vezes += 1;
                     lista[pos].ultimo = m.horario;
                 } else {
                     lista.push(FraseAgrupada {
+                        payload: m.payload,
                         texto: m.texto,
                         tipo: m.tipo,
+                        alertas: m.alertas,
                         vezes: 1,
                         ultimo: m.horario,
                     });
@@ -573,8 +586,10 @@ mod testes {
         a.grupos.insert(
             "192.168.0.9".to_string(),
             vec![FraseAgrupada {
+                payload: b"oi".to_vec(),
                 texto: "oi".to_string(),
                 tipo: Tipo::Frase,
+                alertas: Vec::new(),
                 vezes: 1,
                 ultimo: "x".to_string(),
             }],
