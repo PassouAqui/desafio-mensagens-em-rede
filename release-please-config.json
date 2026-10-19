@@ -5,7 +5,19 @@
       "release-type": "simple",
       "package-name": "receptor",
       "changelog-path": "CHANGELOG.md",
-      "extra-files": ["receptor-rust/Cargo.toml"]
+      "extra-files": [
+        "receptor-rust/Cargo.toml",
+        {
+          "type": "toml",
+          "path": "receptor-rust/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'receptor-core')].version"
+        },
+        {
+          "type": "toml",
+          "path": "receptor-rust/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'receptor-tui')].version"
+        }
+      ]
     }
   }
 }
