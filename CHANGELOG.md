@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.1](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.8.0...receptor-v0.8.1) (2026-10-19)
+
+
+### Bug Fixes
+
+* decodifica escapes unicode no JSON das mensagens ([a608a88](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/a608a886530bd5bb6106bf00d64466b8a5233bc8))
+* neutraliza caracteres de controle nas mensagens recebidas ([481e54c](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/481e54cca750bf93ff80bf6450459efbe49f373b))
+* printpdf 0.12, escapes unicode e caracteres de controle no receptor ([7a43c9d](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/7a43c9dcf7a8fe83a78bcb594c19b78f550e7443))
+
 ## [0.8.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.7.0...receptor-v0.8.0) (2026-10-18)
 
 
