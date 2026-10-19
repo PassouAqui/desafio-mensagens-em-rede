@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.9.0...receptor-v1.0.0) (2026-10-19)
+
+
+### Features
+
+* descricao dos alertas, hexdump e JSON formatado no core ([c0d17d8](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/c0d17d832f1e86d3837e273d4fb4a79ddd4424bf))
+* modo avancado da TUI, cores e versao no rodape ([2739e76](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/2739e76119365aeb8c6a55e90bc453d0b0d3ef01))
+* modo avançado da TUI, cores e versão no rodapé (1.0.0) ([e59ab08](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/e59ab08078b60f24741fd94f67e32700f6fb466b))
+
 ## [0.9.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.8.1...receptor-v0.9.0) (2026-10-19)
 
 
