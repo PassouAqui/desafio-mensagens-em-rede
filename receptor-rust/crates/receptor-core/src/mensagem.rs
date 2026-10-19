@@ -49,6 +49,44 @@ pub enum Alerta {
 }
 
 impl Alerta {
+    /// Explicação para quem analisa: o que foi visto e onde conferir o original.
+    pub fn descricao(&self) -> String {
+        match self {
+            Alerta::Vazia => "Datagrama sem nenhum byte.".into(),
+            Alerta::SoEspacos => {
+                "Só espaços, tabs ou quebras de linha: podem codificar bits (veja o Hex).".into()
+            }
+            Alerta::EspacosNasPontas => {
+                "Espaços ou tabs no começo ou no fim, invisíveis na tela (veja o Hex).".into()
+            }
+            Alerta::Utf8Invalido => {
+                "Bytes que não são UTF-8 aparecem como �; os originais estão no Hex.".into()
+            }
+            Alerta::Controle => {
+                "Caracteres de controle (ESC, BEL...) mostrados como \\x1b para não agir no terminal."
+                    .into()
+            }
+            Alerta::Invisiveis => {
+                "Caracteres invisíveis (largura zero, bidi, BOM) mostrados como \\u{200b}.".into()
+            }
+            Alerta::AlfabetosMisturados => {
+                "Palavra mistura alfabetos (ex.: \"а\" cirílico no lugar de \"a\"): homóglifo."
+                    .into()
+            }
+            Alerta::PareceCodificado => {
+                "Trecho longo com cara de base64 ou hexadecimal: pode ser dado codificado.".into()
+            }
+            Alerta::JsonCamposExtras(c) => format!(
+                "O JSON tem campos além da frase mostrada: {} (veja a aba JSON).",
+                c.join(", ")
+            ),
+            Alerta::JsonVariasChaves(c) => format!(
+                "O JSON tem mais de uma chave de frase ({}); só a primeira é mostrada.",
+                c.join(", ")
+            ),
+        }
+    }
+
     /// Rótulo curto, usado na tela, no CSV e no dossiê.
     pub fn rotulo(&self) -> String {
         match self {
@@ -454,5 +492,27 @@ mod testes {
         ] {
             assert!(alertas(frase.as_bytes()).is_empty(), "{frase}");
         }
+    }
+
+    #[test]
+    fn todo_alerta_tem_descricao() {
+        let todos = [
+            Alerta::Vazia,
+            Alerta::SoEspacos,
+            Alerta::EspacosNasPontas,
+            Alerta::Utf8Invalido,
+            Alerta::Controle,
+            Alerta::Invisiveis,
+            Alerta::AlfabetosMisturados,
+            Alerta::PareceCodificado,
+            Alerta::JsonCamposExtras(vec!["pista".into()]),
+            Alerta::JsonVariasChaves(vec!["frase".into(), "texto".into()]),
+        ];
+        for alerta in todos {
+            assert!(alerta.descricao().len() > 20, "{alerta:?}");
+        }
+        assert!(Alerta::JsonCamposExtras(vec!["pista".into()])
+            .descricao()
+            .contains("pista"));
     }
 }

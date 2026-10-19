@@ -81,9 +81,41 @@ Abre a **tela de configuração**:
   e isso é salvo em `<saída>_identificacoes.csv`. É o seu painel de identificação.
 - **d:** gera um **dossiê em PDF** (`<saída>_dossie.pdf`) com o resumo da
   captura: por grupo (IP), nome identificado, frases sem repetição e totais.
-- **i:** liga/desliga ícones Nerd Font (desligado usa símbolos simples que
-  funcionam em qualquer terminal).
+- **v:** alterna para o **modo avançado** (abaixo).
 - **Esc:** volta para a configuração.
+
+O rodapé mostra os atalhos, a última mensagem de status e a versão do receptor.
+
+### Modo avançado (tecla `v`)
+
+Três colunas, como num app de e-mail, mais gráficos dos últimos 2 minutos:
+
+```
+ Receptor v1.0.0  porta 80  capturando 00:12:31  103 msgs · 2 IPs · 11 com alerta  ● REC
+╭ IPs ──────────╮╭ Mensagens · 192.168.0.183 ─╮╭ Mensagem 1/13 · 192.168.0.183 ────────╮
+│> 127.0.0.1    ││> 18:33:44.328 x1  ! H1 bom ││ 1 Texto  2 Hex  3 JSON  4 Alertas 5 Info│
+│  192.168.0.183││  18:33:44.633 x1  ! H2 vis ││ {                                       │
+│               ││  ...                       ││   "frase": "H1 bom dia",                │
+╰───────────────╯╰────────────────────────────╯│   "pista": "SENHA=1234"                 │
+╭ cpu ─╮╭ memória ─╮╭ rx msg/s · bytes/s ─╮╭ captura ╮
+ Tab coluna  ↑↓ navegar  ←→/1-5 aba  PgUp/PgDn rolar  Enter nomear IP  d dossiê  v1.0.0
+```
+
+- **Tab / Shift+Tab:** passa entre IPs → Mensagens → Detalhe.
+- **↑/↓:** anda na coluna em foco (no Detalhe, rola o conteúdo).
+- **←/→ ou 1–5:** troca a aba do detalhe:
+  - **Texto:** a frase interpretada.
+  - **Hex:** os bytes exatos (deslocamento, hex e ASCII), igual à coluna
+    `payload_hex` do CSV.
+  - **JSON:** o JSON inteiro indentado, inclusive campos que a frase não mostra.
+  - **Alertas:** cada alerta com a explicação do que foi visto.
+  - **Info:** origem (IP:porta), tamanho, quantas vezes chegou, primeira e
+    última chegada e os últimos horários (com milissegundos).
+- **Gráficos:** CPU e memória do receptor e o tráfego recebido na porta
+  (mensagens/s e bytes/s).
+
+As cores usam só as 16 cores ANSI, que funcionam em qualquer terminal e seguem
+o tema (claro/escuro) dele.
 
 Frases em formato não reconhecido aparecem em vermelho, marcadas para inspeção.
 

@@ -1,7 +1,8 @@
 //! Estado da aplicação e reação às teclas.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -18,6 +19,8 @@ use receptor_core::emissor;
 use receptor_core::mensagem::{rotulos, Alerta, Mensagem, Tipo};
 use receptor_core::recursos::{Monitor, Uso};
 use receptor_core::tempo::horario_iso;
+
+use crate::historico::Historico;
 
 /// Tela atual da interface.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,17 +39,67 @@ pub enum Modo {
     EmissorTeste,
 }
 
-/// Um payload distinto recebido de um IP, com contagem e último horário.
+/// Quantos horários de chegada cada payload guarda para a aba Info.
+const HORARIOS_GUARDADOS: usize = 50;
+
+/// Um payload distinto recebido de um IP, com contagem e horários.
 ///
 /// O agrupamento é pelo payload exato, não pelo texto: dois datagramas que só
 /// diferem num campo extra do JSON ou num espaço no fim ficam em linhas
-/// separadas. O payload em si fica guardado só no índice [`App::posicoes`].
+/// separadas. O payload é compartilhado (`Rc`) com o índice [`App::posicoes`].
 pub struct FraseAgrupada {
+    pub payload: Rc<[u8]>,
     pub texto: String,
     pub tipo: Tipo,
     pub alertas: Vec<Alerta>,
     pub vezes: u32,
+    pub primeiro: String,
     pub ultimo: String,
+    /// IP:porta de origem da última vez que chegou.
+    pub origem: String,
+    /// Últimos horários de chegada (no máximo [`HORARIOS_GUARDADOS`]).
+    pub horarios: VecDeque<String>,
+}
+
+/// Coluna em foco no modo avançado.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Foco {
+    Ips,
+    Mensagens,
+    Detalhe,
+}
+
+/// Abas do detalhe da mensagem no modo avançado.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Aba {
+    Texto,
+    Hex,
+    Json,
+    Alertas,
+    Info,
+}
+
+impl Aba {
+    pub const TODAS: [Aba; 5] = [Aba::Texto, Aba::Hex, Aba::Json, Aba::Alertas, Aba::Info];
+
+    pub fn titulo(self) -> &'static str {
+        match self {
+            Aba::Texto => "Texto",
+            Aba::Hex => "Hex",
+            Aba::Json => "JSON",
+            Aba::Alertas => "Alertas",
+            Aba::Info => "Info",
+        }
+    }
+
+    pub fn indice(self) -> usize {
+        Aba::TODAS.iter().position(|&a| a == self).unwrap_or(0)
+    }
+
+    fn deslocar(self, passo: isize) -> Aba {
+        let n = Aba::TODAS.len() as isize;
+        Aba::TODAS[(self.indice() as isize + passo).rem_euclid(n) as usize]
+    }
 }
 
 pub struct App {
@@ -67,7 +120,7 @@ pub struct App {
     // Estado do modo receptor.
     pub grupos: BTreeMap<String, Vec<FraseAgrupada>>,
     /// Índice por IP: payload exato -> posição da linha em `grupos`.
-    posicoes: HashMap<String, HashMap<Vec<u8>, usize>>,
+    posicoes: HashMap<String, HashMap<Rc<[u8]>, usize>>,
     pub total: u64,
     pub ip_sel: usize,
     pub scroll: u16,
@@ -76,6 +129,22 @@ pub struct App {
     pub info_salvamento: String,
     /// Horário em que a captura começou (para o dossiê).
     pub inicio_captura: String,
+    /// Quando a captura começou, para o tempo decorrido no cabeçalho.
+    pub inicio_instante: Instant,
+    /// Porta e filtro da captura em andamento (painel "captura").
+    pub porta_captura: u16,
+    pub filtro_captura: Option<String>,
+    /// Nome do CSV da captura em andamento.
+    pub nome_csv: String,
+
+    // Modo avançado: três colunas (IPs, mensagens, detalhe) e gráficos.
+    pub avancado: bool,
+    pub foco: Foco,
+    /// Mensagem selecionada dentro do IP selecionado.
+    pub msg_sel: usize,
+    pub aba: Aba,
+    pub scroll_detalhe: u16,
+    pub historico: Historico,
 
     // Estado do modo emissor de teste.
     pub enviadas: Vec<String>,
@@ -121,6 +190,16 @@ impl App {
             editando_nome: None,
             info_salvamento: String::new(),
             inicio_captura: String::new(),
+            inicio_instante: Instant::now(),
+            porta_captura: padrao.porta,
+            filtro_captura: None,
+            nome_csv: String::new(),
+            avancado: false,
+            foco: Foco::Ips,
+            msg_sel: 0,
+            aba: Aba::Texto,
+            scroll_detalhe: 0,
+            historico: Historico::default(),
             enviadas: Vec::new(),
             total_enviadas: 0,
             destino_emissor: String::new(),
@@ -180,23 +259,11 @@ impl App {
     }
 
     fn tecla_captura(&mut self, code: KeyCode) -> bool {
+        // Teclas comuns aos dois modos.
         match code {
-            KeyCode::Esc => self.voltar_para_config(),
-            KeyCode::Up => {
-                self.ip_sel = self.ip_sel.saturating_sub(1);
-                self.scroll = 0;
-            }
-            KeyCode::Down => {
-                let ultimo = self.grupos.len().saturating_sub(1);
-                if self.ip_sel < ultimo {
-                    self.ip_sel += 1;
-                }
-                self.scroll = 0;
-            }
-            KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(5),
-            KeyCode::PageDown => {
-                let max = self.linhas_do_ip_selecionado();
-                self.scroll = (self.scroll + 5).min(max);
+            KeyCode::Esc => {
+                self.voltar_para_config();
+                return false;
             }
             KeyCode::Enter => {
                 if let Some(ip) = self.ip_selecionado() {
@@ -205,11 +272,105 @@ impl App {
                     self.status =
                         String::from("Digite o nome do grupo e Enter para salvar (Esc cancela).");
                 }
+                return false;
             }
-            KeyCode::Char('d') | KeyCode::Char('D') => self.gerar_dossie(),
+            KeyCode::Char('d') | KeyCode::Char('D') => {
+                self.gerar_dossie();
+                return false;
+            }
+            KeyCode::Char('v') | KeyCode::Char('V') => {
+                self.avancado = !self.avancado;
+                return false;
+            }
             _ => {}
         }
+        if self.avancado {
+            self.tecla_avancado(code);
+        } else {
+            self.tecla_simples(code);
+        }
         false
+    }
+
+    fn tecla_simples(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Up => self.mover_ip(-1),
+            KeyCode::Down => self.mover_ip(1),
+            KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(5),
+            KeyCode::PageDown => {
+                let max = self.linhas_do_ip_selecionado();
+                self.scroll = (self.scroll + 5).min(max);
+            }
+            _ => {}
+        }
+    }
+
+    /// Modo avançado: Tab troca a coluna, ↑/↓ andam na coluna em foco e ←/→
+    /// (ou 1–5) trocam a aba do detalhe.
+    fn tecla_avancado(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Tab => {
+                self.foco = match self.foco {
+                    Foco::Ips => Foco::Mensagens,
+                    Foco::Mensagens => Foco::Detalhe,
+                    Foco::Detalhe => Foco::Ips,
+                }
+            }
+            KeyCode::BackTab => {
+                self.foco = match self.foco {
+                    Foco::Ips => Foco::Detalhe,
+                    Foco::Mensagens => Foco::Ips,
+                    Foco::Detalhe => Foco::Mensagens,
+                }
+            }
+            KeyCode::Left => self.trocar_aba(self.aba.deslocar(-1)),
+            KeyCode::Right => self.trocar_aba(self.aba.deslocar(1)),
+            KeyCode::Char(c @ '1'..='5') => {
+                self.trocar_aba(Aba::TODAS[c as usize - '1' as usize]);
+            }
+            KeyCode::Up | KeyCode::Down => {
+                let passo = if code == KeyCode::Up { -1 } else { 1 };
+                match self.foco {
+                    Foco::Ips => self.mover_ip(passo),
+                    Foco::Mensagens => self.mover_mensagem(passo),
+                    Foco::Detalhe => self.rolar_detalhe(passo),
+                }
+            }
+            KeyCode::PageUp => self.rolar_detalhe(-10),
+            KeyCode::PageDown => self.rolar_detalhe(10),
+            _ => {}
+        }
+    }
+
+    fn mover_ip(&mut self, passo: isize) {
+        let ultimo = self.grupos.len().saturating_sub(1);
+        let novo = (self.ip_sel as isize + passo).clamp(0, ultimo as isize) as usize;
+        if novo != self.ip_sel {
+            self.ip_sel = novo;
+            self.msg_sel = 0;
+            self.scroll = 0;
+            self.scroll_detalhe = 0;
+        }
+    }
+
+    fn mover_mensagem(&mut self, passo: isize) {
+        let total = self.mensagens_do_ip_selecionado().map_or(0, <[_]>::len);
+        let ultimo = total.saturating_sub(1);
+        let novo = (self.msg_sel as isize + passo).clamp(0, ultimo as isize) as usize;
+        if novo != self.msg_sel {
+            self.msg_sel = novo;
+            self.scroll_detalhe = 0;
+        }
+    }
+
+    fn rolar_detalhe(&mut self, passo: isize) {
+        self.scroll_detalhe =
+            (self.scroll_detalhe as isize + passo).clamp(0, u16::MAX as isize) as u16;
+    }
+
+    fn trocar_aba(&mut self, aba: Aba) {
+        self.aba = aba;
+        self.scroll_detalhe = 0;
     }
 
     /// Monta o dossiê a partir do estado atual e salva em PDF.
@@ -324,6 +485,16 @@ impl App {
         self.grupos.keys().nth(self.ip_sel).cloned()
     }
 
+    /// Mensagens (payloads distintos) do IP selecionado.
+    pub fn mensagens_do_ip_selecionado(&self) -> Option<&[FraseAgrupada]> {
+        self.grupos.values().nth(self.ip_sel).map(Vec::as_slice)
+    }
+
+    /// Mensagem selecionada no modo avançado.
+    pub fn mensagem_selecionada(&self) -> Option<&FraseAgrupada> {
+        self.mensagens_do_ip_selecionado()?.get(self.msg_sel)
+    }
+
     fn linhas_do_ip_selecionado(&self) -> u16 {
         self.ip_selecionado()
             .and_then(|ip| self.grupos.get(&ip))
@@ -354,18 +525,10 @@ impl App {
         // usuário digitar, ex.: "dados.txt" -> "dados.csv").
         saida.set_extension("csv");
         self.buf_saida = saida.to_string_lossy().into_owned();
-        let filtro = {
-            let f = self.buf_filtro.trim();
-            if f.is_empty() {
-                None
-            } else {
-                Some(f.to_string())
-            }
-        };
         let config = Config {
             porta,
             saida: saida.clone(),
-            filtro_ip: filtro,
+            filtro_ip: self.config_filtro(),
             offset_horas: self.offset_horas,
         };
 
@@ -420,10 +583,26 @@ impl App {
         self.identificacoes.clear();
         self.total = 0;
         self.ip_sel = 0;
+        self.msg_sel = 0;
         self.scroll = 0;
+        self.scroll_detalhe = 0;
+        self.historico = Historico::default();
+        self.porta_captura = porta;
+        self.filtro_captura = self.config_filtro();
+        self.nome_csv = saida
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         self.inicio_captura = horario_iso(self.offset_horas);
+        self.inicio_instante = Instant::now();
         self.status = String::from("Capturando... selecione um grupo e Enter para identificar.");
         self.tela = Tela::Capturando;
+    }
+
+    /// Filtro de IP digitado na configuração (`None` = todos).
+    fn config_filtro(&self) -> Option<String> {
+        let f = self.buf_filtro.trim();
+        (!f.is_empty()).then(|| f.to_string())
     }
 
     fn iniciar_emissor(&mut self) {
@@ -514,6 +693,7 @@ impl App {
     pub fn tick_recursos(&mut self) {
         if self.ultimo_recursos.elapsed() >= Duration::from_secs(1) {
             self.uso = self.monitor.atualizar();
+            self.historico.fechar_segundo(&self.uso);
             self.ultimo_recursos = Instant::now();
         }
     }
@@ -526,17 +706,28 @@ impl App {
     fn agrupar(&mut self, m: Mensagem) {
         let lista = self.grupos.entry(m.ip_origem.clone()).or_default();
         let posicoes = self.posicoes.entry(m.ip_origem).or_default();
-        if let Some(&pos) = posicoes.get(&m.payload) {
-            lista[pos].vezes += 1;
-            lista[pos].ultimo = m.horario;
+        if let Some(&pos) = posicoes.get(m.payload.as_slice()) {
+            let linha = &mut lista[pos];
+            linha.vezes += 1;
+            linha.origem = m.origem;
+            if linha.horarios.len() == HORARIOS_GUARDADOS {
+                linha.horarios.pop_front();
+            }
+            linha.horarios.push_back(m.horario.clone());
+            linha.ultimo = m.horario;
         } else {
-            posicoes.insert(m.payload, lista.len());
+            let payload: Rc<[u8]> = m.payload.into();
+            posicoes.insert(Rc::clone(&payload), lista.len());
             lista.push(FraseAgrupada {
+                payload,
                 texto: m.texto,
                 tipo: m.tipo,
                 alertas: m.alertas,
                 vezes: 1,
-                ultimo: m.horario,
+                primeiro: m.horario.clone(),
+                ultimo: m.horario.clone(),
+                origem: m.origem,
+                horarios: VecDeque::from([m.horario]),
             });
         }
     }
@@ -554,6 +745,7 @@ impl App {
                         );
                     }
                 }
+                self.historico.contar(m.payload.len());
                 self.agrupar(m);
             }
             let ultimo = self.grupos.len().saturating_sub(1);
@@ -590,7 +782,7 @@ impl Default for App {
 }
 
 #[cfg(test)]
-mod testes {
+pub(crate) mod testes {
     use super::*;
 
     fn app_com_grupo() -> App {
@@ -599,11 +791,15 @@ mod testes {
         a.grupos.insert(
             "192.168.0.9".to_string(),
             vec![FraseAgrupada {
+                payload: Rc::from(&b"oi"[..]),
                 texto: "oi".to_string(),
                 tipo: Tipo::Frase,
                 alertas: Vec::new(),
                 vezes: 1,
+                primeiro: "x".to_string(),
                 ultimo: "x".to_string(),
+                origem: "192.168.0.9:5000".to_string(),
+                horarios: VecDeque::from(["x".to_string()]),
             }],
         );
         a
@@ -620,6 +816,79 @@ mod testes {
             alertas: i.alertas,
             horario: "x".to_string(),
         }
+    }
+
+    /// Um IP com duas mensagens: "oi" e "oi " (esta com alerta de espaço).
+    pub(crate) fn app_com_mensagens() -> App {
+        let mut a = App::new();
+        a.agrupar(mensagem("10.0.0.1", b"oi"));
+        a.agrupar(mensagem("10.0.0.1", b"oi "));
+        a.agrupar(mensagem("10.0.0.2", b"outro ip"));
+        a
+    }
+
+    #[test]
+    fn tab_percorre_as_tres_colunas_nos_dois_sentidos() {
+        let mut a = app_com_mensagens();
+        a.tela = Tela::Capturando;
+        a.avancado = true;
+        for esperado in [Foco::Mensagens, Foco::Detalhe, Foco::Ips] {
+            a.on_key(KeyCode::Tab);
+            assert_eq!(a.foco, esperado);
+        }
+        a.on_key(KeyCode::BackTab);
+        assert_eq!(a.foco, Foco::Detalhe);
+    }
+
+    #[test]
+    fn navegacao_respeita_os_limites_e_trocar_de_ip_volta_para_a_primeira_mensagem() {
+        let mut a = app_com_mensagens();
+        a.tela = Tela::Capturando;
+        a.avancado = true;
+        a.foco = Foco::Mensagens;
+        for _ in 0..5 {
+            a.on_key(KeyCode::Down);
+        }
+        assert_eq!(a.msg_sel, 1, "não passa da última mensagem");
+        assert_eq!(
+            a.mensagem_selecionada().map(|m| &*m.payload),
+            Some(&b"oi "[..])
+        );
+
+        a.foco = Foco::Ips;
+        a.on_key(KeyCode::Down);
+        assert_eq!(a.ip_selecionado().as_deref(), Some("10.0.0.2"));
+        assert_eq!(a.msg_sel, 0);
+    }
+
+    #[test]
+    fn guarda_origem_e_horarios_de_cada_chegada() {
+        let mut a = App::new();
+        for horario in ["h1", "h2", "h3"] {
+            let mut m = mensagem("10.0.0.1", b"oi");
+            m.horario = horario.to_string();
+            a.agrupar(m);
+        }
+        let linha = &a.grupos["10.0.0.1"][0];
+        assert_eq!(linha.vezes, 3);
+        assert_eq!(
+            (linha.primeiro.as_str(), linha.ultimo.as_str()),
+            ("h1", "h3")
+        );
+        assert_eq!(linha.horarios, ["h1", "h2", "h3"]);
+        assert_eq!(linha.origem, "10.0.0.1:5000");
+    }
+
+    #[test]
+    fn v_alterna_o_modo_avancado_sem_perder_a_selecao() {
+        let mut a = app_com_mensagens();
+        a.tela = Tela::Capturando;
+        a.ip_sel = 1;
+        a.on_key(KeyCode::Char('v'));
+        assert!(a.avancado);
+        assert_eq!(a.ip_sel, 1);
+        a.on_key(KeyCode::Char('v'));
+        assert!(!a.avancado);
     }
 
     #[test]
