@@ -1,27 +1,24 @@
 //! Renderização das telas com ratatui.
 
-use ratatui::layout::{Constraint, Direction, Layout};
-use ratatui::style::{Color, Style};
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
+use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
 
 use receptor_core::mensagem::{rotulos, Tipo};
 
 use crate::app::{App, Modo, Tela};
+use crate::tema::{self, bloco};
+use crate::ui_avancado;
 
 pub fn desenhar(f: &mut Frame, app: &App) {
     match app.tela {
         Tela::Config => tela_config(f, app),
+        Tela::Capturando if app.avancado => ui_avancado::tela(f, app),
         Tela::Capturando => tela_captura(f, app),
         Tela::Emitindo => tela_emissor(f, app),
     }
-}
-
-fn bloco(titulo: &str) -> Block<'static> {
-    Block::default()
-        .borders(Borders::ALL)
-        .title(titulo.to_string())
 }
 
 /// Ícones da lista de grupos: (grupo, identificado, inspecionar).
@@ -47,16 +44,51 @@ fn icones() -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// Rodapé de uma linha: atalhos (tecla em destaque + descrição), a mensagem de
+/// status em tom apagado e a versão alinhada à direita.
+pub fn rodape_com_versao(f: &mut Frame, area: Rect, atalhos: &[(&str, &str)], status: &str) {
+    let partes = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(10),
+            Constraint::Length(tema::VERSAO.len() as u16 + 2),
+        ])
+        .split(area);
+    let mut spans = vec![Span::raw(" ")];
+    for (tecla, descricao) in atalhos {
+        spans.push(Span::styled(*tecla, tema::tecla()));
+        spans.push(Span::raw(format!(" {descricao}   ")));
+    }
+    if !status.is_empty() {
+        spans.push(Span::styled(format!("│ {status}"), tema::apagado()));
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), partes[0]);
+    f.render_widget(
+        Paragraph::new(Line::styled(
+            format!("{} ", tema::VERSAO),
+            Style::default()
+                .fg(tema::ACENTO)
+                .add_modifier(Modifier::BOLD),
+        ))
+        .right_aligned(),
+        partes[1],
+    );
+}
+
 fn campo(rotulo: &str, valor: &str, selecionado: bool) -> Paragraph<'static> {
-    let estilo = if selecionado {
-        Style::default().fg(Color::Black).bg(Color::Cyan)
+    let (estilo, marca) = if selecionado {
+        (
+            Style::default()
+                .fg(tema::ACENTO)
+                .add_modifier(Modifier::BOLD),
+            "> ",
+        )
     } else {
-        Style::default()
+        (Style::default(), "  ")
     };
-    let marca = if selecionado { "> " } else { "  " };
     Paragraph::new(format!("{marca}{valor}"))
         .style(estilo)
-        .block(bloco(rotulo))
+        .block(bloco(rotulo, selecionado))
 }
 
 fn tela_config(f: &mut Frame, app: &App) {
@@ -66,8 +98,11 @@ fn tela_config(f: &mut Frame, app: &App) {
         .split(f.area());
 
     f.render_widget(
-        Paragraph::new("Receptor UDP broadcast — configuração")
-            .block(bloco("Desafio de mensagens")),
+        Paragraph::new(Line::from(vec![
+            Span::raw("Receptor UDP broadcast — "),
+            Span::styled("configuração", Style::default().fg(tema::SECUNDARIA)),
+        ]))
+        .block(bloco("Desafio de mensagens", false)),
         linhas[0],
     );
 
@@ -80,16 +115,21 @@ fn tela_config(f: &mut Frame, app: &App) {
     let idx_status = campos.len() + 1;
     f.render_widget(
         Paragraph::new(app.status.clone())
-            .block(bloco("Status"))
+            .block(bloco("Status", false))
             .wrap(Wrap { trim: true }),
         linhas[idx_status],
     );
-    f.render_widget(
-        Paragraph::new(
-            "↑/↓: mover campo   ←/→: trocar modo   digite para editar   Enter: iniciar   Esc: sair",
-        )
-        .block(bloco("Ajuda")),
+    rodape_com_versao(
+        f,
         linhas[idx_status + 1],
+        &[
+            ("↑↓", "campo"),
+            ("←→", "modo"),
+            ("digite", "editar"),
+            ("Enter", "iniciar"),
+            ("Esc", "sair"),
+        ],
+        "",
     );
 }
 
@@ -132,13 +172,13 @@ fn campos_config(app: &App) -> Vec<(String, String)> {
     campos
 }
 
-/// Constraints do layout da config: título + N campos + status + ajuda.
+/// Constraints do layout da config: título + N campos + status + rodapé.
 fn constraints_config(app: &App) -> Vec<Constraint> {
     let n = campos_config(app).len();
     let mut c = vec![Constraint::Length(3)]; // título
     c.extend(std::iter::repeat_n(Constraint::Length(3), n)); // campos
     c.push(Constraint::Min(3)); // status
-    c.push(Constraint::Length(3)); // ajuda
+    c.push(Constraint::Length(1)); // rodapé
     c
 }
 
@@ -151,25 +191,26 @@ fn tela_captura(f: &mut Frame, app: &App) {
             Constraint::Length(4), // cabeçalho (totais + onde salva)
             Constraint::Min(3),    // corpo (duas colunas)
             Constraint::Length(3), // recursos (CPU/memória)
-            Constraint::Length(3), // ajuda / campo de identificação
+            Constraint::Length(1), // rodapé (atalhos + versão)
         ])
         .split(f.area());
 
+    let valor = Style::default().fg(tema::SECUNDARIA);
     let cabecalho = vec![
-        Line::from(format!(
-            "Total recebido: {}   IPs: {}   Identificados: {}   Início: {}",
-            app.total,
-            app.grupos.len(),
-            app.identificacoes.len(),
-            so_hora(&app.inicio_captura)
-        )),
-        Line::from(Span::styled(
-            app.info_salvamento.clone(),
-            Style::default().fg(Color::Gray),
-        )),
+        Line::from(vec![
+            Span::raw("Total recebido: "),
+            Span::styled(app.total.to_string(), valor),
+            Span::raw("   IPs: "),
+            Span::styled(app.grupos.len().to_string(), valor),
+            Span::raw("   Identificados: "),
+            Span::styled(app.identificacoes.len().to_string(), valor),
+            Span::raw("   Início: "),
+            Span::styled(so_hora(&app.inicio_captura).to_string(), valor),
+        ]),
+        Line::styled(app.info_salvamento.clone(), tema::apagado()),
     ];
     f.render_widget(
-        Paragraph::new(cabecalho).block(bloco("Capturando (tempo real)")),
+        Paragraph::new(cabecalho).block(bloco("Capturando (tempo real)", true)),
         vertical[0],
     );
 
@@ -181,7 +222,7 @@ fn tela_captura(f: &mut Frame, app: &App) {
     // Coluna esquerda: lista de IPs (grupos), com seleção e identificação.
     let mut itens: Vec<Line> = Vec::new();
     if app.grupos.is_empty() {
-        itens.push(Line::from("Aguardando mensagens..."));
+        itens.push(Line::styled("Aguardando mensagens...", tema::apagado()));
     }
     for (i, (ip, msgs)) in app.grupos.iter().enumerate() {
         let selecionado = i == app.ip_sel;
@@ -191,16 +232,16 @@ fn tela_captura(f: &mut Frame, app: &App) {
             None => format!("{ic_grupo} {ip} ({})", msgs.len()),
         };
         let estilo = if selecionado {
-            Style::default().fg(Color::Black).bg(Color::Cyan)
+            tema::selecao(true)
         } else if nome.is_some() {
-            Style::default().fg(Color::Green)
+            Style::default().fg(tema::SUCESSO)
         } else {
             Style::default()
         };
         itens.push(Line::from(Span::styled(rotulo, estilo)));
     }
     f.render_widget(
-        Paragraph::new(itens).block(bloco("Grupos (IPs) — ↑/↓")),
+        Paragraph::new(itens).block(bloco("Grupos (IPs) — ↑/↓", true)),
         colunas[0],
     );
 
@@ -211,34 +252,39 @@ fn tela_captura(f: &mut Frame, app: &App) {
         None => String::from("Frases"),
     };
     let mut dir: Vec<Line> = Vec::new();
-    if let Some(ip) = &ip_sel {
-        if let Some(msgs) = app.grupos.get(ip) {
-            for fr in msgs {
-                let (marca, cor) = if fr.tipo == Tipo::Bruto {
-                    (format!("{ic_bruto} "), Color::Red)
-                } else {
-                    (String::new(), Color::White)
-                };
-                let mut linha = vec![Span::styled(
-                    format!("[{}] (x{}) {marca}{}", fr.ultimo, fr.vezes, fr.texto),
-                    Style::default().fg(cor),
-                )];
-                if !fr.alertas.is_empty() {
-                    linha.push(Span::styled(
-                        format!("  [ALERTA: {}]", rotulos(&fr.alertas)),
-                        Style::default().fg(Color::Yellow),
-                    ));
-                }
-                dir.push(Line::from(linha));
+    if let Some(msgs) = app.mensagens_do_ip_selecionado() {
+        for fr in msgs {
+            let (marca, cor) = if fr.tipo == Tipo::Bruto {
+                (format!("{ic_bruto} "), tema::ERRO)
+            } else {
+                (String::new(), Color::Reset)
+            };
+            let mut linha = vec![
+                Span::styled(format!("[{}] ", so_hora_ms(&fr.ultimo)), tema::apagado()),
+                Span::styled(
+                    format!("(x{}) ", fr.vezes),
+                    Style::default().fg(tema::SECUNDARIA),
+                ),
+                Span::styled(format!("{marca}{}", fr.texto), Style::default().fg(cor)),
+            ];
+            if !fr.alertas.is_empty() {
+                linha.push(Span::styled(
+                    format!("  [ALERTA: {}]", rotulos(&fr.alertas)),
+                    Style::default().fg(tema::ALERTA),
+                ));
             }
+            dir.push(Line::from(linha));
         }
     }
     if dir.is_empty() {
-        dir.push(Line::from("Selecione um grupo à esquerda."));
+        dir.push(Line::styled(
+            "Selecione um grupo à esquerda.",
+            tema::apagado(),
+        ));
     }
     f.render_widget(
         Paragraph::new(dir)
-            .block(bloco(&titulo_dir))
+            .block(bloco(&titulo_dir, false))
             .wrap(Wrap { trim: false })
             .scroll((app.scroll, 0)),
         colunas[1],
@@ -247,37 +293,49 @@ fn tela_captura(f: &mut Frame, app: &App) {
     // Painel de recursos: CPU/memória do sistema e do próprio receptor.
     let u = &app.uso;
     f.render_widget(
-        Paragraph::new(format!(
-            "CPU sistema: {:.1}%    RAM: {} / {}    |    receptor: {} RAM, {:.1}% CPU",
-            u.cpu_sistema,
-            humano(u.mem_usada),
-            humano(u.mem_total),
-            humano(u.mem_processo),
-            u.cpu_processo,
-        ))
-        .block(bloco("Recursos")),
+        Paragraph::new(Line::from(vec![
+            Span::raw("CPU sistema: "),
+            Span::styled(format!("{:.1}%", u.cpu_sistema), valor),
+            Span::raw("    RAM: "),
+            Span::styled(
+                format!("{} / {}", humano(u.mem_usada), humano(u.mem_total)),
+                valor,
+            ),
+            Span::styled("    |    ", tema::apagado()),
+            Span::raw("receptor: "),
+            Span::styled(
+                format!("{} RAM, {:.1}% CPU", humano(u.mem_processo), u.cpu_processo),
+                valor,
+            ),
+        ]))
+        .block(bloco("Recursos", false)),
         vertical[2],
     );
 
-    // Rodapé: campo de identificação (se estiver digitando) ou a barra de ajuda.
-    let (texto_ajuda, estilo_ajuda) = match &app.editando_nome {
-        Some(nome) => (
-            format!("Nome do grupo: {nome}_     Enter: salvar     Esc: cancelar"),
-            Style::default().fg(Color::Black).bg(Color::Yellow),
-        ),
-        None => (
-            String::from(
-                "↑/↓ grupo   Enter: identificar   d: dossiê PDF   PgUp/PgDn: rolar   Esc: voltar",
-            ),
-            Style::default(),
-        ),
-    };
-    f.render_widget(
-        Paragraph::new(texto_ajuda)
-            .style(estilo_ajuda)
-            .block(bloco("Ajuda")),
-        vertical[3],
-    );
+    // Rodapé: campo de identificação (se estiver digitando) ou os atalhos.
+    if let Some(nome) = &app.editando_nome {
+        f.render_widget(
+            Paragraph::new(format!(
+                " Nome do grupo: {nome}_     Enter: salvar     Esc: cancelar"
+            ))
+            .style(Style::default().fg(Color::Black).bg(tema::ALERTA)),
+            vertical[3],
+        );
+    } else {
+        rodape_com_versao(
+            f,
+            vertical[3],
+            &[
+                ("↑↓", "grupo"),
+                ("Enter", "identificar"),
+                ("d", "dossiê PDF"),
+                ("PgUp/PgDn", "rolar"),
+                ("v", "modo avançado"),
+                ("Esc", "voltar"),
+            ],
+            &app.status,
+        );
+    }
 }
 
 fn tela_emissor(f: &mut Frame, app: &App) {
@@ -286,37 +344,45 @@ fn tela_emissor(f: &mut Frame, app: &App) {
         .constraints([
             Constraint::Length(3), // cabeçalho
             Constraint::Min(3),    // frases enviadas
-            Constraint::Length(3), // ajuda
+            Constraint::Length(1), // rodapé
         ])
         .split(f.area());
 
     f.render_widget(
-        Paragraph::new(format!(
-            "Enviando para {}     |     Total enviado: {}",
-            app.destino_emissor, app.total_enviadas
-        ))
-        .block(bloco("Emissor de teste (enviando)")),
+        Paragraph::new(Line::from(vec![
+            Span::raw("Enviando para "),
+            Span::styled(
+                app.destino_emissor.clone(),
+                Style::default().fg(tema::SECUNDARIA),
+            ),
+            Span::raw("     |     Total enviado: "),
+            Span::styled(
+                app.total_enviadas.to_string(),
+                Style::default().fg(tema::SECUNDARIA),
+            ),
+        ]))
+        .block(bloco("Emissor de teste (enviando)", true)),
         linhas[0],
     );
 
     let mut texto: Vec<Line> = Vec::new();
     if app.enviadas.is_empty() {
-        texto.push(Line::from("Enviando..."));
+        texto.push(Line::styled("Enviando...", tema::apagado()));
     }
     for frase in app.enviadas.iter().rev() {
-        texto.push(Line::from(format!("→ {frase}")));
+        texto.push(Line::from(vec![
+            Span::styled("→ ", Style::default().fg(tema::ACENTO)),
+            Span::raw(frase.clone()),
+        ]));
     }
     f.render_widget(
         Paragraph::new(texto)
-            .block(bloco("Frases enviadas (mais recentes no topo)"))
+            .block(bloco("Frases enviadas (mais recentes no topo)", false))
             .wrap(Wrap { trim: false }),
         linhas[1],
     );
 
-    f.render_widget(
-        Paragraph::new(app.status.clone()).block(bloco("Ajuda")),
-        linhas[2],
-    );
+    rodape_com_versao(f, linhas[2], &[("Esc", "voltar")], &app.status);
 }
 
 /// Extrai só o horário (HH:MM:SS) de um carimbo ISO como 2026-10-18T14:03:07-03:00.
@@ -324,8 +390,18 @@ fn so_hora(iso: &str) -> &str {
     iso.get(11..19).unwrap_or(iso)
 }
 
+/// Horário com milissegundos (HH:MM:SS.mmm) de um carimbo ISO como
+/// 2026-10-18T14:03:07.123-03:00; sem milissegundos, devolve só HH:MM:SS.
+pub fn so_hora_ms(iso: &str) -> &str {
+    if iso.get(19..20) == Some(".") {
+        iso.get(11..23).unwrap_or(iso)
+    } else {
+        so_hora(iso)
+    }
+}
+
 /// Formata bytes em KB/MB/GB para leitura humana.
-fn humano(bytes: u64) -> String {
+pub fn humano(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = KB * 1024.0;
     const GB: f64 = MB * 1024.0;
@@ -334,15 +410,18 @@ fn humano(bytes: u64) -> String {
         format!("{:.1} GB", b / GB)
     } else if b >= MB {
         format!("{:.0} MB", b / MB)
-    } else {
+    } else if b >= KB {
         format!("{:.0} KB", b / KB)
+    } else {
+        format!("{bytes} B")
     }
 }
 
 #[cfg(test)]
 mod testes {
     use super::*;
-    use crate::app::App;
+    use crate::app::{Aba, App, Foco};
+    use crossterm::event::KeyCode;
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
 
@@ -355,12 +434,79 @@ mod testes {
         terminal.draw(|f| desenhar(f, &app)).unwrap(); // config (emissor)
         app.tela = Tela::Capturando;
         terminal.draw(|f| desenhar(f, &app)).unwrap(); // captura
+        app.avancado = true;
+        terminal.draw(|f| desenhar(f, &app)).unwrap(); // captura avançada vazia
         app.tela = Tela::Emitindo;
         terminal.draw(|f| desenhar(f, &app)).unwrap(); // emissão
     }
 
+    /// Texto da tela desenhada, linha a linha (para procurar conteúdo).
+    fn texto_da_tela(app: &App, largura: u16, altura: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(largura, altura)).unwrap();
+        terminal.draw(|f| desenhar(f, app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..altura)
+            .map(|y| {
+                (0..largura)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn rodape_mostra_a_versao_nas_telas() {
+        let mut app = App::new();
+        assert!(texto_da_tela(&app, 120, 30).contains(tema::VERSAO));
+        app.tela = Tela::Capturando;
+        assert!(texto_da_tela(&app, 120, 30).contains(tema::VERSAO));
+        app.avancado = true;
+        assert!(texto_da_tela(&app, 120, 30).contains(tema::VERSAO));
+    }
+
+    #[test]
+    fn modo_avancado_navega_entre_mensagens_e_abas() {
+        let mut app = crate::app::testes::app_com_mensagens();
+        app.tela = Tela::Capturando;
+        app.on_key(KeyCode::Char('v'));
+        assert!(app.avancado);
+
+        // Foco nas mensagens, desce para a segunda e abre a aba Hex.
+        app.on_key(KeyCode::Tab);
+        assert_eq!(app.foco, Foco::Mensagens);
+        app.on_key(KeyCode::Down);
+        assert_eq!(app.msg_sel, 1);
+        app.on_key(KeyCode::Right);
+        assert_eq!(app.aba, Aba::Hex);
+
+        let tela = texto_da_tela(&app, 160, 40);
+        assert!(tela.contains("Mensagem 2/2"), "{tela}");
+        assert!(
+            tela.contains("6f 69 20"),
+            "hexdump de \"oi \" ausente:\n{tela}"
+        );
+
+        app.on_key(KeyCode::Char('4'));
+        assert_eq!(app.aba, Aba::Alertas);
+        let tela = texto_da_tela(&app, 160, 40);
+        assert!(tela.contains("espacos-nas-pontas"), "{tela}");
+
+        // ← a partir da primeira aba volta para a última.
+        app.on_key(KeyCode::Char('1'));
+        app.on_key(KeyCode::Left);
+        assert_eq!(app.aba, Aba::Info);
+    }
+
+    #[test]
+    fn horario_com_e_sem_milissegundos() {
+        assert_eq!(so_hora_ms("2026-10-19T18:33:44.328-03:00"), "18:33:44.328");
+        assert_eq!(so_hora_ms("2026-10-19T18:33:44-03:00"), "18:33:44");
+    }
+
     #[test]
     fn formata_bytes_humano() {
+        assert_eq!(humano(280), "280 B");
         assert_eq!(humano(512 * 1024), "512 KB");
         assert_eq!(humano(5 * 1024 * 1024), "5 MB");
         assert_eq!(humano(2 * 1024 * 1024 * 1024), "2.0 GB");

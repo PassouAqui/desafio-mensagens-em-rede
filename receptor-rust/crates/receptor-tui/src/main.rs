@@ -4,7 +4,10 @@
 //! um painel que mostra as mensagens em tempo real, agrupadas por IP de origem.
 
 mod app;
+mod historico;
+mod tema;
 mod ui;
+mod ui_avancado;
 
 use std::io;
 use std::time::Duration;
