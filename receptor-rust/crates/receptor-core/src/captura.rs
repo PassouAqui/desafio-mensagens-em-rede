@@ -10,8 +10,8 @@ use socket2::{Domain, Protocol, Socket, Type};
 
 use crate::config::Config;
 use crate::error::ErroReceptor;
-use crate::mensagem::{extrair, Mensagem};
-use crate::tempo::horario_iso;
+use crate::mensagem::{interpretar, Mensagem};
+use crate::tempo::horario_iso_ms;
 
 /// Cria o socket UDP já pronto para receber broadcast na porta dada.
 ///
@@ -52,6 +52,7 @@ pub fn escutar(
             Err(e) => return Err(e.into()),
         };
 
+        let horario = horario_iso_ms(config.offset_horas);
         let ip = origem.ip().to_string();
         if let Some(f) = &config.filtro_ip {
             if !f.is_empty() && &ip != f {
@@ -59,18 +60,18 @@ pub fn escutar(
             }
         }
 
-        let bruto = String::from_utf8_lossy(&buf[..n]).trim().to_string();
-        if bruto.is_empty() {
-            continue;
-        }
-
-        let (texto, tipo) = extrair(&bruto);
+        // Nada é descartado: nem datagramas vazios ou só com espaços. O payload
+        // vai inteiro na mensagem; a interpretação só serve para exibir.
+        let payload = buf[..n].to_vec();
+        let interpretacao = interpretar(&payload);
         let msg = Mensagem {
             origem: format!("{}:{}", ip, origem.port()),
             ip_origem: ip,
-            texto,
-            tipo,
-            horario: horario_iso(config.offset_horas),
+            payload,
+            texto: interpretacao.texto,
+            tipo: interpretacao.tipo,
+            alertas: interpretacao.alertas,
+            horario,
         };
         if tx.send(msg).is_err() {
             return Ok(()); // o outro lado do canal fechou: parada normal
