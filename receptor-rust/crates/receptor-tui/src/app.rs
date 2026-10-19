@@ -1,6 +1,6 @@
 //! Estado da aplicação e reação às teclas.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -15,7 +15,7 @@ use receptor_core::captura::{criar_socket, escutar};
 use receptor_core::config::Config;
 use receptor_core::dossie::{self, Dossie, FraseDossie, GrupoDossie};
 use receptor_core::emissor;
-use receptor_core::mensagem::{Mensagem, Tipo};
+use receptor_core::mensagem::{rotulos, Alerta, Mensagem, Tipo};
 use receptor_core::recursos::{Monitor, Uso};
 use receptor_core::tempo::horario_iso;
 
@@ -36,10 +36,15 @@ pub enum Modo {
     EmissorTeste,
 }
 
-/// Uma frase distinta recebida de um IP, com contagem e último horário.
+/// Um payload distinto recebido de um IP, com contagem e último horário.
+///
+/// O agrupamento é pelo payload exato, não pelo texto: dois datagramas que só
+/// diferem num campo extra do JSON ou num espaço no fim ficam em linhas
+/// separadas. O payload em si fica guardado só no índice [`App::posicoes`].
 pub struct FraseAgrupada {
     pub texto: String,
     pub tipo: Tipo,
+    pub alertas: Vec<Alerta>,
     pub vezes: u32,
     pub ultimo: String,
 }
@@ -61,6 +66,8 @@ pub struct App {
 
     // Estado do modo receptor.
     pub grupos: BTreeMap<String, Vec<FraseAgrupada>>,
+    /// Índice por IP: payload exato -> posição da linha em `grupos`.
+    posicoes: HashMap<String, HashMap<Vec<u8>, usize>>,
     pub total: u64,
     pub ip_sel: usize,
     pub scroll: u16,
@@ -106,6 +113,7 @@ impl App {
             buf_frases: String::new(),
             offset_horas: padrao.offset_horas,
             grupos: BTreeMap::new(),
+            posicoes: HashMap::new(),
             total: 0,
             ip_sel: 0,
             scroll: 0,
@@ -222,6 +230,7 @@ impl App {
                         vezes: f.vezes,
                         ultimo: f.ultimo.clone(),
                         bruto: f.tipo == Tipo::Bruto,
+                        alertas: rotulos(&f.alertas),
                     })
                     .collect(),
             })
@@ -407,6 +416,7 @@ impl App {
         self.caminho_ident = Some(caminho_ident);
         self.caminho_dossie = Some(caminho_dossie);
         self.grupos.clear();
+        self.posicoes.clear();
         self.identificacoes.clear();
         self.total = 0;
         self.ip_sel = 0;
@@ -508,6 +518,29 @@ impl App {
         }
     }
 
+    /// Soma a mensagem à linha do mesmo payload no grupo do IP, ou cria uma nova.
+    ///
+    /// A busca é pelo índice `posicoes` (HashMap), em tempo constante: com uma
+    /// busca linear, cada mensagem nova era comparada com todas as frases do
+    /// grupo, e uma inundação de frases diferentes ficava cada vez mais lenta.
+    fn agrupar(&mut self, m: Mensagem) {
+        let lista = self.grupos.entry(m.ip_origem.clone()).or_default();
+        let posicoes = self.posicoes.entry(m.ip_origem).or_default();
+        if let Some(&pos) = posicoes.get(&m.payload) {
+            lista[pos].vezes += 1;
+            lista[pos].ultimo = m.horario;
+        } else {
+            posicoes.insert(m.payload, lista.len());
+            lista.push(FraseAgrupada {
+                texto: m.texto,
+                tipo: m.tipo,
+                alertas: m.alertas,
+                vezes: 1,
+                ultimo: m.horario,
+            });
+        }
+    }
+
     /// Pega o que chegou pelos canais (mensagens recebidas ou frases enviadas).
     pub fn drenar(&mut self) {
         if let Some(rx) = &self.rx {
@@ -515,20 +548,13 @@ impl App {
             for m in novas {
                 self.total += 1;
                 if let Some(csv) = &mut self.csv {
-                    let _ = csv.gravar(&m);
+                    if let Err(e) = csv.gravar(&m) {
+                        self.status = format!(
+                            "ERRO ao gravar o CSV (mensagens podem faltar no arquivo): {e}"
+                        );
+                    }
                 }
-                let lista = self.grupos.entry(m.ip_origem.clone()).or_default();
-                if let Some(pos) = lista.iter().position(|f| f.texto == m.texto) {
-                    lista[pos].vezes += 1;
-                    lista[pos].ultimo = m.horario;
-                } else {
-                    lista.push(FraseAgrupada {
-                        texto: m.texto,
-                        tipo: m.tipo,
-                        vezes: 1,
-                        ultimo: m.horario,
-                    });
-                }
+                self.agrupar(m);
             }
             let ultimo = self.grupos.len().saturating_sub(1);
             if self.ip_sel > ultimo {
@@ -575,11 +601,61 @@ mod testes {
             vec![FraseAgrupada {
                 texto: "oi".to_string(),
                 tipo: Tipo::Frase,
+                alertas: Vec::new(),
                 vezes: 1,
                 ultimo: "x".to_string(),
             }],
         );
         a
+    }
+
+    fn mensagem(ip: &str, payload: &[u8]) -> Mensagem {
+        let i = receptor_core::mensagem::interpretar(payload);
+        Mensagem {
+            ip_origem: ip.to_string(),
+            origem: format!("{ip}:5000"),
+            payload: payload.to_vec(),
+            texto: i.texto,
+            tipo: i.tipo,
+            alertas: i.alertas,
+            horario: "x".to_string(),
+        }
+    }
+
+    #[test]
+    fn agrupa_pelo_payload_exato() {
+        let mut a = App::new();
+        for payload in [
+            &b"oi"[..],
+            b"oi",
+            b"oi ",
+            br#"{"frase":"oi","a":1}"#,
+            br#"{"frase":"oi","b":2}"#,
+        ] {
+            a.agrupar(mensagem("10.0.0.1", payload));
+        }
+        a.agrupar(mensagem("10.0.0.2", b"oi"));
+
+        let linhas = &a.grupos["10.0.0.1"];
+        assert_eq!(linhas.len(), 4, "payloads diferentes devem ficar separados");
+        assert_eq!(linhas[0].vezes, 2);
+        assert!(linhas[1..].iter().all(|l| l.vezes == 1));
+        assert_eq!(a.grupos["10.0.0.2"][0].vezes, 1, "cada IP tem seu grupo");
+    }
+
+    #[test]
+    fn agrupar_inundacao_de_frases_diferentes_e_rapido() {
+        let mut a = App::new();
+        let inicio = Instant::now();
+        for i in 0..20_000 {
+            a.agrupar(mensagem("10.0.0.1", format!("D6 flood {i}").as_bytes()));
+        }
+        a.agrupar(mensagem("10.0.0.1", b"D6 flood 7"));
+        let tempo = inicio.elapsed();
+
+        assert_eq!(a.grupos["10.0.0.1"].len(), 20_000);
+        assert_eq!(a.grupos["10.0.0.1"][7].vezes, 2);
+        assert!(tempo < Duration::from_secs(2), "agrupar levou {tempo:?}");
     }
 
     #[test]

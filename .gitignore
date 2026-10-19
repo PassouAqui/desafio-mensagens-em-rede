@@ -11,3 +11,6 @@ mensagens_http.csv
 mensagens_http_por_grupo.csv
 mensagens_recebidas.csv
 __pycache__/
+mensagens_recebidas_identificacoes.csv
+mensagens_recebidas_dossie.pdf
+.DS_Store
