@@ -1580,6 +1580,7 @@ name = "receptor-core"
 version = "0.8.0"
 dependencies = [
  "printpdf",
+ "serde_json",
  "socket2",
  "sysinfo",
  "thiserror 2.0.21",

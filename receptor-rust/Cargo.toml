@@ -21,6 +21,7 @@ thiserror = "2"
 anyhow = "1"
 sysinfo = "0.39"
 printpdf = { version = "0.12", default-features = false }
+serde_json = "1"
 
 [profile.release]
 opt-level = 3
