@@ -1,0 +1,291 @@
+/* Tema escuro com destaque azul, nas mesmas cores de papel da TUI. */
+:root {
+  --fundo: #0b1020;
+  --painel: #10172a;
+  --painel-2: #151e36;
+  --borda: #1f2a44;
+  --texto: #e2e8f0;
+  --apagado: #64748b;
+  --acento: #38bdf8;
+  --acento-forte: #0284c7;
+  --secundaria: #22d3ee;
+  --sucesso: #4ade80;
+  --alerta: #facc15;
+  --erro: #f87171;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: var(--fundo);
+  color: var(--texto);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+button {
+  font: inherit;
+  color: var(--texto);
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--acento);
+}
+button.primario {
+  background: var(--acento-forte);
+  border-color: var(--acento-forte);
+  color: #fff;
+  font-weight: 600;
+}
+button.perigo {
+  border-color: var(--erro);
+  color: var(--erro);
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+input {
+  font: 14px var(--mono);
+  color: var(--texto);
+  background: var(--fundo);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 8px 10px;
+  width: 100%;
+}
+input:focus {
+  outline: none;
+  border-color: var(--acento);
+}
+
+.apagado { color: var(--apagado); }
+.valor { color: var(--secundaria); }
+.alerta { color: var(--alerta); }
+.sucesso { color: var(--sucesso); }
+.bruto { color: var(--erro); }
+.erro { color: var(--erro); margin: 0; }
+.espaco { flex: 1; }
+.versao { color: var(--acento); font-weight: 600; }
+
+/* ---------- Configuração ---------- */
+.tela-config {
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+.cartao {
+  width: min(520px, 92vw);
+  display: grid;
+  gap: 16px;
+  padding: 28px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+}
+.cartao h1 {
+  margin: 0;
+  font-size: 22px;
+  color: var(--acento);
+}
+.cartao header p { margin: 4px 0 0; }
+.cartao label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.cartao .dica {
+  font-weight: 400;
+  color: var(--apagado);
+  font-size: 12px;
+}
+.cartao button { padding: 10px; }
+
+/* ---------- Captura ---------- */
+.tela-captura {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 240px minmax(280px, 0.9fr) minmax(360px, 1.3fr);
+  grid-template-rows: auto minmax(0, 1fr) 150px auto;
+  gap: 8px;
+  padding: 8px;
+}
+.cabecalho,
+.graficos,
+.rodape {
+  grid-column: 1 / -1;
+}
+
+.cabecalho {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 6px;
+  font-family: var(--mono);
+}
+.marca { color: var(--acento); }
+.rec { color: var(--erro); font-weight: 700; }
+.parado { color: var(--apagado); font-weight: 700; }
+
+.painel {
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.painel.em-foco { border-color: var(--acento); }
+.painel h3 {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--acento);
+  border-bottom: 1px solid var(--borda);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lista {
+  flex: 1;
+  overflow-y: auto;
+  font-family: var(--mono);
+  padding: 2px 0;
+}
+.lista > p { padding: 8px 12px; margin: 0; }
+.linha {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.linha:hover { background: var(--painel-2); }
+.linha.selecionada { background: var(--painel-2); color: var(--acento); }
+.linha.selecionada.foco { background: var(--acento-forte); color: #fff; }
+.linha.selecionada.foco span { color: inherit; }
+
+.nomear {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--borda);
+}
+
+/* Detalhe */
+.abas {
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--borda);
+}
+.aba {
+  border: none;
+  background: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--apagado);
+  padding: 6px 10px;
+}
+.aba.ativa {
+  color: var(--acento);
+  border-bottom-color: var(--acento);
+  font-weight: 700;
+}
+.aba .atalho { opacity: 0.6; }
+.conteudo-aba {
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+  font-family: var(--mono);
+}
+.conteudo-aba pre {
+  margin: 0 0 12px;
+  font: inherit;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.conteudo-aba .hex,
+.conteudo-aba .json { white-space: pre; word-break: normal; }
+.campo {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 8px;
+  font-family: var(--mono);
+  overflow: hidden;
+}
+.campo span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lista-alertas { list-style: none; padding: 0; margin: 0; }
+.lista-alertas li { margin-bottom: 12px; }
+.lista-alertas p { margin: 2px 0 0 14px; }
+
+/* Gráficos */
+.graficos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) minmax(220px, 0.8fr);
+  gap: 8px;
+  min-height: 0;
+}
+.grafico-corpo {
+  flex: 1;
+  position: relative;
+  padding: 6px 8px 8px 8px;
+  min-height: 0;
+}
+.grafico-corpo svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-left: 1px solid var(--borda);
+  border-bottom: 1px solid var(--borda);
+}
+.grafico-max {
+  position: absolute;
+  top: 4px;
+  left: 12px;
+  font: 11px var(--mono);
+  color: var(--alerta);
+}
+.captura-info { padding-bottom: 8px; }
+.captura-info .campo { padding: 4px 12px 0; }
+
+/* Rodapé */
+.rodape {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 2px 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+kbd {
+  font: 11px var(--mono);
+  color: var(--acento);
+  font-weight: 700;
+}
+.rodape .status { overflow: hidden; text-overflow: ellipsis; }
