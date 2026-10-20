@@ -56,7 +56,11 @@ git commit -m "feat: adiciona filtro por porta na captura"
 1. Crie um branch: `git switch -c meu-recurso`
 2. Faça os commits no padrão acima.
 3. `git push origin meu-recurso` e abra o PR no GitHub.
-4. O **CI** roda nos 3 sistemas. Só mergeie com tudo **verde**.
+4. **O título do PR também segue o padrão** (ex.: `feat: adiciona filtro por porta`).
+   O repositório só aceita **Squash and merge**: o PR inteiro vira **um commit**
+   na `main` com o título do PR, e é esse título que decide a próxima versão e
+   vira a linha do CHANGELOG. Mudou compatibilidade? Use `feat!:` no título.
+5. O **CI** roda nos 3 sistemas. Só mergeie com tudo **verde**.
 
 ## 6. Lançar uma versão
 
