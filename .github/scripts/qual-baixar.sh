@@ -55,6 +55,8 @@ cat <<EOF
   O \`.AppImage\` precisa do \`libfuse2\` (\`libfuse2t64\` no Ubuntu 24.04); sem ele,
   rode com \`--appimage-extract-and-run\`.
 - **TUI:** um arquivo só, roda em qualquer terminal (inclusive por SSH). No
-  Mac/Linux, \`chmod +x\` antes de rodar. Para a porta 80, use \`sudo\`.
+  Mac/Linux, \`chmod +x\` antes de rodar; no macOS, se baixou pelo navegador,
+  rode também \`xattr -d com.apple.quarantine receptor-*-macos\` (a TUI do macOS é
+  para Apple Silicon; em Mac Intel, use a GUI). Para a porta 80, use \`sudo\`.
 - No **dia do desafio**, a TUI é a opção mais garantida.
 EOF

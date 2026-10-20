@@ -83,6 +83,10 @@ Qual instalador da GUI escolher:
   nada, por isso é maior); o `.rpm` é para Fedora/RHEL.
 
 **TUI:** no Mac/Linux, dê permissão de execução: `chmod +x receptor-vX.Y.Z-macos`.
+No macOS, se baixou pelo navegador, libere a quarentena uma vez
+(`xattr -d com.apple.quarantine receptor-vX.Y.Z-macos`) ou use
+**Ajustes → Privacidade e Segurança → Abrir Mesmo Assim**. O binário da TUI para
+macOS é para Apple Silicon (M1 a M4); Macs Intel ainda não têm TUI, use a GUI.
 
 **GUI:** os instaladores não têm assinatura digital, então o sistema avisa na
 primeira vez:
