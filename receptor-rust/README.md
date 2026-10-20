@@ -68,11 +68,21 @@ Cada release traz as duas interfaces:
 
 | | Terminal (TUI) | Janela (GUI) |
 |---|---|---|
-| **Windows** | `receptor-v1.1.0-windows.exe` | `Receptor_1.1.0_x64_en-US.msi` ou `Receptor_1.1.0_x64-setup.exe` |
-| **macOS** | `receptor-v1.1.0-macos` | `Receptor_1.1.0_universal.dmg` (Intel e Apple Silicon) |
-| **Linux** | `receptor-v1.1.0-linux` | `Receptor_1.1.0_amd64.AppImage`, `.deb` ou `.rpm` |
+| **Windows** | `receptor-vX.Y.Z-windows.exe` | `receptor-gui-vX.Y.Z-windows-x64-setup.exe` (ou `.msi`) |
+| **macOS** | `receptor-vX.Y.Z-macos` (Apple Silicon) | `receptor-gui-vX.Y.Z-macos-universal.dmg` (Intel e Apple Silicon) |
+| **Linux** | `receptor-vX.Y.Z-linux` | `receptor-gui-vX.Y.Z-linux-x86_64.deb`, `.AppImage` ou `.rpm` |
 
-**TUI:** no Mac/Linux, dê permissão de execução: `chmod +x receptor-v1.1.0-macos`.
+A página de cada release começa com a tabela **"Qual baixar?"**, com os links.
+
+Qual instalador da GUI escolher:
+
+- **Windows:** o `-setup.exe` é o instalador comum (pode instalar só para o seu
+  usuário, sem administrador); o `.msi` é para instalar em massa/sem interação.
+- **Linux:** o `.deb` (Ubuntu/Debian, `sudo apt install ./arquivo.deb`) entra no
+  menu e usa as bibliotecas do sistema; o `.AppImage` é portátil (não instala
+  nada, por isso é maior); o `.rpm` é para Fedora/RHEL.
+
+**TUI:** no Mac/Linux, dê permissão de execução: `chmod +x receptor-vX.Y.Z-macos`.
 
 **GUI:** os instaladores não têm assinatura digital, então o sistema avisa na
 primeira vez:
@@ -82,8 +92,10 @@ primeira vez:
   `xattr -cr /Applications/Receptor.app`; ou clique com o botão direito no app →
   **Abrir** → **Abrir**.
 - **Windows** (SmartScreen): **Mais informações** → **Executar assim mesmo**.
-- **Linux (AppImage)**: `chmod +x Receptor_*.AppImage` e execute. No Linux, a
-  porta 80 exige root; para a GUI, prefira o `.deb` e rode com
+- **Linux (AppImage)**: `chmod +x receptor-gui-*.AppImage` e execute. Se não
+  abrir, falta o `libfuse2` (`sudo apt install libfuse2t64` no Ubuntu 24.04,
+  `libfuse2` no 22.04); sem poder instalar, rode com `--appimage-extract-and-run`.
+  No Linux, a porta 80 exige root; para a GUI, prefira o `.deb` e rode com
   `sudo receptor-gui`, ou teste com uma porta alta.
 
 > No dia do desafio, a TUI é a opção mais garantida: um arquivo só, roda em
