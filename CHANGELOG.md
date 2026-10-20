@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v1.1.0...receptor-v1.1.1) (2026-10-20)
+
+
+### Bug Fixes
+
+* **gui:** mantém porta, caminhos e relógio ao recarregar a janela ([#26](https://github.com/Jpdsf/desafio-mensagens-em-rede/issues/26)) ([7a467bf](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/7a467bf7efd62a8ec6f0da75aaf892d3bd2b7c06))
+
 ## [1.1.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v1.0.0...receptor-v1.1.0) (2026-10-20)
 
 
