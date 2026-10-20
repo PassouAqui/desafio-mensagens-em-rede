@@ -199,11 +199,11 @@ fn tela_captura(f: &mut Frame, app: &App) {
     let cabecalho = vec![
         Line::from(vec![
             Span::raw("Total recebido: "),
-            Span::styled(app.total.to_string(), valor),
+            Span::styled(app.sessao.total.to_string(), valor),
             Span::raw("   IPs: "),
-            Span::styled(app.grupos.len().to_string(), valor),
+            Span::styled(app.sessao.grupos.len().to_string(), valor),
             Span::raw("   Identificados: "),
-            Span::styled(app.identificacoes.len().to_string(), valor),
+            Span::styled(app.sessao.identificacoes.len().to_string(), valor),
             Span::raw("   Início: "),
             Span::styled(so_hora(&app.inicio_captura).to_string(), valor),
         ]),
@@ -221,12 +221,12 @@ fn tela_captura(f: &mut Frame, app: &App) {
 
     // Coluna esquerda: lista de IPs (grupos), com seleção e identificação.
     let mut itens: Vec<Line> = Vec::new();
-    if app.grupos.is_empty() {
+    if app.sessao.grupos.is_empty() {
         itens.push(Line::styled("Aguardando mensagens...", tema::apagado()));
     }
-    for (i, (ip, msgs)) in app.grupos.iter().enumerate() {
+    for (i, (ip, msgs)) in app.sessao.grupos.iter().enumerate() {
         let selecionado = i == app.ip_sel;
-        let nome = app.identificacoes.get(ip);
+        let nome = app.sessao.identificacoes.get(ip);
         let rotulo = match nome {
             Some(n) => format!("{ic_ok} {ip}  [{n}]"),
             None => format!("{ic_grupo} {ip} ({})", msgs.len()),

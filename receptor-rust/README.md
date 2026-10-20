@@ -15,22 +15,48 @@ receptor-rust/
 └── crates/
     ├── receptor-core/              # LÓGICA (biblioteca, sem interface)
     │   └── src/
-    │       ├── lib.rs              # junta os módulos
     │       ├── config.rs           # o que capturar / onde salvar
-    │       ├── mensagem.rs          # tipo Mensagem + extração da frase
-    │       ├── captura.rs           # socket UDP (socket2) + laço de recebimento
-    │       ├── armazenamento.rs     # gravação em CSV
-    │       └── tempo.rs             # horário local sem dependências
-    └── receptor-tui/               # INTERFACE (binário "receptor")
-        └── src/
-            ├── main.rs             # terminal + laço principal (ratatui/crossterm)
-            ├── app.rs              # estado e reação às teclas
-            └── ui.rs               # desenho das telas
+    │       ├── captura.rs          # socket UDP (socket2) + laço de recebimento
+    │       ├── mensagem.rs         # payload original, interpretação e alertas
+    │       ├── sessao.rs           # agrupamento por IP e payload, nomes, dossiê
+    │       ├── armazenamento.rs    # gravação em CSV
+    │       ├── formato.rs          # hexdump e JSON formatado
+    │       ├── dossie.rs           # dossiê em PDF
+    │       └── tempo.rs            # horário local sem dependências
+    ├── receptor-tui/               # INTERFACE de terminal (binário "receptor")
+    │   └── src/                    # main, app (estado/teclas), ui, ui_avancado, tema
+    └── receptor-gui/               # INTERFACE gráfica (Tauri)
+        ├── src/                    # janela em React + TypeScript
+        └── src-tauri/              # backend Rust: comandos e eventos da janela
 ```
 
 Por que separar: a lógica (`receptor-core`) pode ser testada sozinha (`cargo test
--p receptor-core`) e reusada por outra interface no futuro; a TUI
-(`receptor-tui`) só cuida de desenhar e ler teclas.
+-p receptor-core`) e é a mesma nas duas interfaces. Mudou o core, as duas usam a
+mudança sem alterar nada nelas; a TUI e a GUI só cuidam de mostrar.
+
+## Interface gráfica (Tauri)
+
+A mesma captura numa janela: três colunas (IPs → mensagens → detalhe com as
+abas Texto, Hex, JSON, Alertas e Info), gráficos de CPU, memória e tráfego, e os
+mesmos atalhos da TUI (`Tab`, `↑↓`, `1`–`5`, `Enter` para nomear, `d` para o
+dossiê). Ao **parar**, os dados continuam na tela para navegar e gerar o dossiê.
+Caminho de saída relativo vai para **Documentos/Receptor**.
+
+Para rodar a partir do código (precisa de Node 22+ e Rust):
+
+```bash
+cd crates/receptor-gui
+npm install
+npm run tauri dev
+```
+
+No Linux, instale antes as bibliotecas do WebView:
+`sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev`.
+Portas abaixo de 1024 (como a 80) podem exigir administrador; para testar, use
+uma porta alta, como 9090.
+
+`cargo build` na raiz compila só a TUI (o binário das releases); a GUI é
+compilada pelo `npm run tauri ...`.
 
 ## Baixar pronto (sem instalar Rust)
 

@@ -1,8 +1,6 @@
 //! Estado da aplicação e reação às teclas.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -14,10 +12,11 @@ use crossterm::event::KeyCode;
 use receptor_core::armazenamento::{gravar_identificacoes, Csv};
 use receptor_core::captura::{criar_socket, escutar};
 use receptor_core::config::Config;
-use receptor_core::dossie::{self, Dossie, FraseDossie, GrupoDossie};
+use receptor_core::dossie;
 use receptor_core::emissor;
-use receptor_core::mensagem::{rotulos, Alerta, Mensagem, Tipo};
+use receptor_core::mensagem::Mensagem;
 use receptor_core::recursos::{Monitor, Uso};
+use receptor_core::sessao::{MensagemAgrupada, Sessao};
 use receptor_core::tempo::horario_iso;
 
 use crate::historico::Historico;
@@ -37,28 +36,6 @@ pub enum Modo {
     Receptor,
     /// Envia frases de teste por broadcast (só para testar em casa).
     EmissorTeste,
-}
-
-/// Quantos horários de chegada cada payload guarda para a aba Info.
-const HORARIOS_GUARDADOS: usize = 50;
-
-/// Um payload distinto recebido de um IP, com contagem e horários.
-///
-/// O agrupamento é pelo payload exato, não pelo texto: dois datagramas que só
-/// diferem num campo extra do JSON ou num espaço no fim ficam em linhas
-/// separadas. O payload é compartilhado (`Rc`) com o índice [`App::posicoes`].
-pub struct FraseAgrupada {
-    pub payload: Rc<[u8]>,
-    pub texto: String,
-    pub tipo: Tipo,
-    pub alertas: Vec<Alerta>,
-    pub vezes: u32,
-    pub primeiro: String,
-    pub ultimo: String,
-    /// IP:porta de origem da última vez que chegou.
-    pub origem: String,
-    /// Últimos horários de chegada (no máximo [`HORARIOS_GUARDADOS`]).
-    pub horarios: VecDeque<String>,
 }
 
 /// Coluna em foco no modo avançado.
@@ -118,13 +95,10 @@ pub struct App {
     pub offset_horas: i64,
 
     // Estado do modo receptor.
-    pub grupos: BTreeMap<String, Vec<FraseAgrupada>>,
-    /// Índice por IP: payload exato -> posição da linha em `grupos`.
-    posicoes: HashMap<String, HashMap<Rc<[u8]>, usize>>,
-    pub total: u64,
+    /// Mensagens agrupadas por IP e payload, nomes dados aos IPs e total.
+    pub sessao: Sessao,
     pub ip_sel: usize,
     pub scroll: u16,
-    pub identificacoes: BTreeMap<String, String>,
     pub editando_nome: Option<String>,
     pub info_salvamento: String,
     /// Horário em que a captura começou (para o dossiê).
@@ -181,12 +155,9 @@ impl App {
             buf_intervalo: String::from("2"),
             buf_frases: String::new(),
             offset_horas: padrao.offset_horas,
-            grupos: BTreeMap::new(),
-            posicoes: HashMap::new(),
-            total: 0,
+            sessao: Sessao::default(),
             ip_sel: 0,
             scroll: 0,
-            identificacoes: BTreeMap::new(),
             editando_nome: None,
             info_salvamento: String::new(),
             inicio_captura: String::new(),
@@ -267,7 +238,12 @@ impl App {
             }
             KeyCode::Enter => {
                 if let Some(ip) = self.ip_selecionado() {
-                    let atual = self.identificacoes.get(&ip).cloned().unwrap_or_default();
+                    let atual = self
+                        .sessao
+                        .identificacoes
+                        .get(&ip)
+                        .cloned()
+                        .unwrap_or_default();
                     self.editando_nome = Some(atual);
                     self.status =
                         String::from("Digite o nome do grupo e Enter para salvar (Esc cancela).");
@@ -343,7 +319,7 @@ impl App {
     }
 
     fn mover_ip(&mut self, passo: isize) {
-        let ultimo = self.grupos.len().saturating_sub(1);
+        let ultimo = self.sessao.grupos.len().saturating_sub(1);
         let novo = (self.ip_sel as isize + passo).clamp(0, ultimo as isize) as usize;
         if novo != self.ip_sel {
             self.ip_sel = novo;
@@ -378,30 +354,9 @@ impl App {
         let Some(caminho) = self.caminho_dossie.clone() else {
             return;
         };
-        let grupos: Vec<GrupoDossie> = self
-            .grupos
-            .iter()
-            .map(|(ip, frases)| GrupoDossie {
-                ip: ip.clone(),
-                nome: self.identificacoes.get(ip).cloned(),
-                frases: frases
-                    .iter()
-                    .map(|f| FraseDossie {
-                        texto: f.texto.clone(),
-                        vezes: f.vezes,
-                        ultimo: f.ultimo.clone(),
-                        bruto: f.tipo == Tipo::Bruto,
-                        alertas: rotulos(&f.alertas),
-                    })
-                    .collect(),
-            })
-            .collect();
-        let dossie = Dossie {
-            inicio: self.inicio_captura.clone(),
-            gerado_em: horario_iso(self.offset_horas),
-            total_mensagens: self.total,
-            grupos,
-        };
+        let dossie = self
+            .sessao
+            .dossie(self.inicio_captura.clone(), horario_iso(self.offset_horas));
         match dossie::gerar(&caminho, &dossie) {
             Ok(()) => self.status = format!("Dossiê PDF salvo em {}", caminho.display()),
             Err(e) => self.status = format!("Erro ao gerar o dossiê: {e}"),
@@ -424,14 +379,10 @@ impl App {
             KeyCode::Enter => {
                 let nome = self.editando_nome.take().unwrap_or_default();
                 if let Some(ip) = self.ip_selecionado() {
-                    let nome = nome.trim().to_string();
-                    if nome.is_empty() {
-                        self.identificacoes.remove(&ip);
-                        self.status = format!("Identificação de {ip} removida.");
-                    } else {
-                        self.identificacoes.insert(ip.clone(), nome.clone());
-                        self.status = format!("{ip} identificado como \"{nome}\".");
-                    }
+                    self.status = match self.sessao.nomear(&ip, &nome) {
+                        Some(nome) => format!("{ip} identificado como \"{nome}\"."),
+                        None => format!("Identificação de {ip} removida."),
+                    };
                     self.salvar_identificacoes();
                 }
             }
@@ -482,22 +433,26 @@ impl App {
     }
 
     pub fn ip_selecionado(&self) -> Option<String> {
-        self.grupos.keys().nth(self.ip_sel).cloned()
+        self.sessao.grupos.keys().nth(self.ip_sel).cloned()
     }
 
     /// Mensagens (payloads distintos) do IP selecionado.
-    pub fn mensagens_do_ip_selecionado(&self) -> Option<&[FraseAgrupada]> {
-        self.grupos.values().nth(self.ip_sel).map(Vec::as_slice)
+    pub fn mensagens_do_ip_selecionado(&self) -> Option<&[MensagemAgrupada]> {
+        self.sessao
+            .grupos
+            .values()
+            .nth(self.ip_sel)
+            .map(Vec::as_slice)
     }
 
     /// Mensagem selecionada no modo avançado.
-    pub fn mensagem_selecionada(&self) -> Option<&FraseAgrupada> {
+    pub fn mensagem_selecionada(&self) -> Option<&MensagemAgrupada> {
         self.mensagens_do_ip_selecionado()?.get(self.msg_sel)
     }
 
     fn linhas_do_ip_selecionado(&self) -> u16 {
         self.ip_selecionado()
-            .and_then(|ip| self.grupos.get(&ip))
+            .and_then(|ip| self.sessao.grupos.get(&ip))
             .map(|v| v.len() as u16)
             .unwrap_or(0)
     }
@@ -578,10 +533,7 @@ impl App {
         self.csv = Some(csv);
         self.caminho_ident = Some(caminho_ident);
         self.caminho_dossie = Some(caminho_dossie);
-        self.grupos.clear();
-        self.posicoes.clear();
-        self.identificacoes.clear();
-        self.total = 0;
+        self.sessao = Sessao::default();
         self.ip_sel = 0;
         self.msg_sel = 0;
         self.scroll = 0;
@@ -698,46 +650,11 @@ impl App {
         }
     }
 
-    /// Soma a mensagem à linha do mesmo payload no grupo do IP, ou cria uma nova.
-    ///
-    /// A busca é pelo índice `posicoes` (HashMap), em tempo constante: com uma
-    /// busca linear, cada mensagem nova era comparada com todas as frases do
-    /// grupo, e uma inundação de frases diferentes ficava cada vez mais lenta.
-    fn agrupar(&mut self, m: Mensagem) {
-        let lista = self.grupos.entry(m.ip_origem.clone()).or_default();
-        let posicoes = self.posicoes.entry(m.ip_origem).or_default();
-        if let Some(&pos) = posicoes.get(m.payload.as_slice()) {
-            let linha = &mut lista[pos];
-            linha.vezes += 1;
-            linha.origem = m.origem;
-            if linha.horarios.len() == HORARIOS_GUARDADOS {
-                linha.horarios.pop_front();
-            }
-            linha.horarios.push_back(m.horario.clone());
-            linha.ultimo = m.horario;
-        } else {
-            let payload: Rc<[u8]> = m.payload.into();
-            posicoes.insert(Rc::clone(&payload), lista.len());
-            lista.push(FraseAgrupada {
-                payload,
-                texto: m.texto,
-                tipo: m.tipo,
-                alertas: m.alertas,
-                vezes: 1,
-                primeiro: m.horario.clone(),
-                ultimo: m.horario.clone(),
-                origem: m.origem,
-                horarios: VecDeque::from([m.horario]),
-            });
-        }
-    }
-
     /// Pega o que chegou pelos canais (mensagens recebidas ou frases enviadas).
     pub fn drenar(&mut self) {
         if let Some(rx) = &self.rx {
             let novas: Vec<Mensagem> = rx.try_iter().collect();
             for m in novas {
-                self.total += 1;
                 if let Some(csv) = &mut self.csv {
                     if let Err(e) = csv.gravar(&m) {
                         self.status = format!(
@@ -746,9 +663,9 @@ impl App {
                     }
                 }
                 self.historico.contar(m.payload.len());
-                self.agrupar(m);
+                self.sessao.agrupar(m);
             }
-            let ultimo = self.grupos.len().saturating_sub(1);
+            let ultimo = self.sessao.grupos.len().saturating_sub(1);
             if self.ip_sel > ultimo {
                 self.ip_sel = ultimo;
             }
@@ -770,7 +687,7 @@ impl App {
 
     fn salvar_identificacoes(&self) {
         if let Some(p) = &self.caminho_ident {
-            let _ = gravar_identificacoes(p, &self.identificacoes);
+            let _ = gravar_identificacoes(p, &self.sessao.identificacoes);
         }
     }
 }
@@ -788,20 +705,7 @@ pub(crate) mod testes {
     fn app_com_grupo() -> App {
         let mut a = App::new();
         a.tela = Tela::Capturando;
-        a.grupos.insert(
-            "192.168.0.9".to_string(),
-            vec![FraseAgrupada {
-                payload: Rc::from(&b"oi"[..]),
-                texto: "oi".to_string(),
-                tipo: Tipo::Frase,
-                alertas: Vec::new(),
-                vezes: 1,
-                primeiro: "x".to_string(),
-                ultimo: "x".to_string(),
-                origem: "192.168.0.9:5000".to_string(),
-                horarios: VecDeque::from(["x".to_string()]),
-            }],
-        );
+        a.sessao.agrupar(mensagem("192.168.0.9", b"oi"));
         a
     }
 
@@ -821,9 +725,9 @@ pub(crate) mod testes {
     /// Um IP com duas mensagens: "oi" e "oi " (esta com alerta de espaço).
     pub(crate) fn app_com_mensagens() -> App {
         let mut a = App::new();
-        a.agrupar(mensagem("10.0.0.1", b"oi"));
-        a.agrupar(mensagem("10.0.0.1", b"oi "));
-        a.agrupar(mensagem("10.0.0.2", b"outro ip"));
+        a.sessao.agrupar(mensagem("10.0.0.1", b"oi"));
+        a.sessao.agrupar(mensagem("10.0.0.1", b"oi "));
+        a.sessao.agrupar(mensagem("10.0.0.2", b"outro ip"));
         a
     }
 
@@ -862,24 +766,6 @@ pub(crate) mod testes {
     }
 
     #[test]
-    fn guarda_origem_e_horarios_de_cada_chegada() {
-        let mut a = App::new();
-        for horario in ["h1", "h2", "h3"] {
-            let mut m = mensagem("10.0.0.1", b"oi");
-            m.horario = horario.to_string();
-            a.agrupar(m);
-        }
-        let linha = &a.grupos["10.0.0.1"][0];
-        assert_eq!(linha.vezes, 3);
-        assert_eq!(
-            (linha.primeiro.as_str(), linha.ultimo.as_str()),
-            ("h1", "h3")
-        );
-        assert_eq!(linha.horarios, ["h1", "h2", "h3"]);
-        assert_eq!(linha.origem, "10.0.0.1:5000");
-    }
-
-    #[test]
     fn v_alterna_o_modo_avancado_sem_perder_a_selecao() {
         let mut a = app_com_mensagens();
         a.tela = Tela::Capturando;
@@ -892,42 +778,6 @@ pub(crate) mod testes {
     }
 
     #[test]
-    fn agrupa_pelo_payload_exato() {
-        let mut a = App::new();
-        for payload in [
-            &b"oi"[..],
-            b"oi",
-            b"oi ",
-            br#"{"frase":"oi","a":1}"#,
-            br#"{"frase":"oi","b":2}"#,
-        ] {
-            a.agrupar(mensagem("10.0.0.1", payload));
-        }
-        a.agrupar(mensagem("10.0.0.2", b"oi"));
-
-        let linhas = &a.grupos["10.0.0.1"];
-        assert_eq!(linhas.len(), 4, "payloads diferentes devem ficar separados");
-        assert_eq!(linhas[0].vezes, 2);
-        assert!(linhas[1..].iter().all(|l| l.vezes == 1));
-        assert_eq!(a.grupos["10.0.0.2"][0].vezes, 1, "cada IP tem seu grupo");
-    }
-
-    #[test]
-    fn agrupar_inundacao_de_frases_diferentes_e_rapido() {
-        let mut a = App::new();
-        let inicio = Instant::now();
-        for i in 0..20_000 {
-            a.agrupar(mensagem("10.0.0.1", format!("D6 flood {i}").as_bytes()));
-        }
-        a.agrupar(mensagem("10.0.0.1", b"D6 flood 7"));
-        let tempo = inicio.elapsed();
-
-        assert_eq!(a.grupos["10.0.0.1"].len(), 20_000);
-        assert_eq!(a.grupos["10.0.0.1"][7].vezes, 2);
-        assert!(tempo < Duration::from_secs(2), "agrupar levou {tempo:?}");
-    }
-
-    #[test]
     fn identifica_o_grupo_selecionado() {
         let mut a = app_com_grupo();
         assert!(!a.on_key(KeyCode::Enter));
@@ -937,7 +787,10 @@ pub(crate) mod testes {
         }
         a.on_key(KeyCode::Enter);
         assert_eq!(
-            a.identificacoes.get("192.168.0.9").map(String::as_str),
+            a.sessao
+                .identificacoes
+                .get("192.168.0.9")
+                .map(String::as_str),
             Some("Banco Master")
         );
         assert!(a.editando_nome.is_none());
@@ -950,7 +803,7 @@ pub(crate) mod testes {
         a.on_key(KeyCode::Char('X'));
         a.on_key(KeyCode::Esc);
         assert!(a.editando_nome.is_none());
-        assert!(a.identificacoes.is_empty());
+        assert!(a.sessao.identificacoes.is_empty());
     }
 
     #[test]

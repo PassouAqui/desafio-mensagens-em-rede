@@ -14,3 +14,7 @@ __pycache__/
 mensagens_recebidas_identificacoes.csv
 mensagens_recebidas_dossie.pdf
 .DS_Store
+
+# GUI (Tauri)
+receptor-rust/crates/receptor-gui/dist/
+receptor-rust/crates/receptor-gui/src-tauri/gen/

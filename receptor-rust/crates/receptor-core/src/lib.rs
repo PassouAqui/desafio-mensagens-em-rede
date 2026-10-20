@@ -5,6 +5,7 @@
 //! - [`captura`]: o socket UDP que recebe o broadcast.
 //! - [`armazenamento`]: gravação em CSV.
 //! - [`formato`]: hexdump e JSON formatado para exibir o payload original.
+//! - [`sessao`]: estado da captura (agrupamento por IP e payload, nomes, dossiê).
 //! - [`tempo`]: horário local a partir do relógio do sistema.
 
 pub mod armazenamento;
@@ -16,6 +17,7 @@ pub mod error;
 pub mod formato;
 pub mod mensagem;
 pub mod recursos;
+pub mod sessao;
 pub mod tempo;
 
 pub use error::ErroReceptor;

@@ -1,8 +1,11 @@
-# Workspace: separa a LÓGICA (receptor-core) da INTERFACE (receptor-tui).
+# Workspace: separa a LÓGICA (receptor-core) das INTERFACES (receptor-tui e receptor-gui).
 # Inspirado na organização em crates/ do repositório ai-memory.
 [workspace]
 resolver = "2"
-members = ["crates/receptor-core", "crates/receptor-tui"]
+members = ["crates/receptor-core", "crates/receptor-tui", "crates/receptor-gui/src-tauri"]
+# `cargo build` sem --workspace compila só a TUI (o binário das releases). A GUI
+# precisa do frontend montado e, no Linux, do webkit2gtk: ver crates/receptor-gui.
+default-members = ["crates/receptor-core", "crates/receptor-tui"]
 
 # Metadados compartilhados por todos os crates (cada um usa `.workspace = true`).
 [workspace.package]
