@@ -64,10 +64,30 @@ As releases são automáticas (release-please): commits `feat:`/`fix:` na `main`
 geram um PR de release; ao fazer merge dele, sai a tag + os binários na aba
 **Releases**.
 
-Cada pessoa baixa o binário do seu sistema, com a versão no nome
-(ex.: `receptor-v0.4.0-windows.exe`, `receptor-v0.4.0-macos`,
-`receptor-v0.4.0-linux`). No Mac/Linux, dê permissão de execução:
-`chmod +x receptor-v0.4.0-macos`.
+Cada release traz as duas interfaces:
+
+| | Terminal (TUI) | Janela (GUI) |
+|---|---|---|
+| **Windows** | `receptor-v1.1.0-windows.exe` | `Receptor_1.1.0_x64_en-US.msi` ou `Receptor_1.1.0_x64-setup.exe` |
+| **macOS** | `receptor-v1.1.0-macos` | `Receptor_1.1.0_universal.dmg` (Intel e Apple Silicon) |
+| **Linux** | `receptor-v1.1.0-linux` | `Receptor_1.1.0_amd64.AppImage`, `.deb` ou `.rpm` |
+
+**TUI:** no Mac/Linux, dê permissão de execução: `chmod +x receptor-v1.1.0-macos`.
+
+**GUI:** os instaladores não têm assinatura digital, então o sistema avisa na
+primeira vez:
+
+- **macOS** ("o app está danificado" ou "não pode ser aberto"): arraste o
+  Receptor para Aplicativos e rode uma vez
+  `xattr -cr /Applications/Receptor.app`; ou clique com o botão direito no app →
+  **Abrir** → **Abrir**.
+- **Windows** (SmartScreen): **Mais informações** → **Executar assim mesmo**.
+- **Linux (AppImage)**: `chmod +x Receptor_*.AppImage` e execute. No Linux, a
+  porta 80 exige root; para a GUI, prefira o `.deb` e rode com
+  `sudo receptor-gui`, ou teste com uma porta alta.
+
+> No dia do desafio, a TUI é a opção mais garantida: um arquivo só, roda em
+> qualquer terminal (inclusive por SSH) e com `sudo` sem complicação.
 
 ## Compilar você mesmo
 
