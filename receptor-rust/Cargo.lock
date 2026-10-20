@@ -3443,7 +3443,7 @@ dependencies = [
 
 [[package]]
 name = "receptor-gui"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "receptor-core",
  "serde",
