@@ -6,6 +6,7 @@ name: CI e Release
 #   - build: compila e publica os binários da TUI quando sai uma release
 #   - instaladores-gui: instaladores da GUI (dmg, msi/exe, deb/rpm/AppImage),
 #     anexados à release; rodando manualmente, ficam como artefatos do run
+#   - notas-da-release: põe a tabela "Qual baixar?" no topo das notas
 on:
   push:
     branches: [main]
@@ -225,15 +226,26 @@ jobs:
           npm ci
           npx tauri build ${{ matrix.args }}
 
-      - name: Juntar os instaladores
+      # Nomes no padrão receptor-gui-v<versão>-<sistema>-<arquitetura>, para não
+      # confundir com os binários da TUI (receptor-v<versão>-<sistema>).
+      - name: Juntar e nomear os instaladores
         shell: bash
         run: |
           mkdir -p instaladores
           bundle=../../target/${{ matrix.pasta }}/bundle
-          for f in "$bundle"/dmg/*.dmg "$bundle"/msi/*.msi "$bundle"/nsis/*.exe \
-                   "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm "$bundle"/appimage/*.AppImage; do
-            if [ -e "$f" ]; then cp "$f" instaladores/; fi
-          done
+          versao="$(sed -n 's/^version = "\(.*\)".*/\1/p' ../../Cargo.toml | head -n1)"
+          prefixo="receptor-gui-v$versao"
+          copiar() {
+            for f in $1; do
+              if [ -e "$f" ]; then cp "$f" "instaladores/$prefixo-$2"; fi
+            done
+          }
+          copiar "$bundle/dmg/*.dmg"           macos-universal.dmg
+          copiar "$bundle/msi/*.msi"           windows-x64.msi
+          copiar "$bundle/nsis/*.exe"          windows-x64-setup.exe
+          copiar "$bundle/deb/*.deb"           linux-x86_64.deb
+          copiar "$bundle/rpm/*.rpm"           linux-x86_64.rpm
+          copiar "$bundle/appimage/*.AppImage" linux-x86_64.AppImage
           ls -la instaladores
           test -n "$(ls instaladores)"
 
@@ -250,3 +262,32 @@ jobs:
         with:
           name: instaladores-${{ runner.os }}
           path: receptor-rust/crates/receptor-gui/instaladores/*
+
+  # Tabela "Qual baixar?" no topo das notas da release, montada a partir dos
+  # arquivos anexados. Fica entre marcadores: rodar de novo substitui a tabela.
+  notas-da-release:
+    permissions:
+      contents: write
+    needs: [release-please, build, instaladores-gui]
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Acrescentar "Qual baixar?" às notas
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          gh release view "$TAG" --json assets --jq '.assets[].name' \
+            | .github/scripts/qual-baixar.sh "$TAG" "$GITHUB_REPOSITORY" > secao.md
+          gh release view "$TAG" --json body --jq .body \
+            | sed '/<!-- qual-baixar:inicio -->/,/<!-- qual-baixar:fim -->/d' > corpo.md
+          {
+            echo '<!-- qual-baixar:inicio -->'
+            cat secao.md
+            echo '<!-- qual-baixar:fim -->'
+            echo
+            cat corpo.md
+          } > notas.md
+          gh release edit "$TAG" --notes-file notas.md
