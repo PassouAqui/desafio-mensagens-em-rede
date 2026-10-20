@@ -9,7 +9,7 @@ default-members = ["crates/receptor-core", "crates/receptor-tui"]
 
 # Metadados compartilhados por todos os crates (cada um usa `.workspace = true`).
 [workspace.package]
-version = "1.0.0" # x-release-please-version
+version = "1.1.0" # x-release-please-version
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/Jpdsf/desafio-mensagens-em-rede"
