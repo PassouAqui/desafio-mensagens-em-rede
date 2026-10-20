@@ -42,6 +42,8 @@ pub struct Estado {
 }
 
 struct Dados {
+    /// Porta, filtro e caminhos da captura, para a janela se remontar.
+    info: InfoCaptura,
     sessao: Sessao,
     /// `None` depois de parar (o arquivo é fechado).
     csv: Option<Csv>,
@@ -70,8 +72,8 @@ pub struct ConfigCaptura {
     pub filtro: String,
 }
 
-/// O que a janela recebe ao iniciar.
-#[derive(Serialize)]
+/// O que a janela recebe ao iniciar (e de novo no `resumo`, se recarregar).
+#[derive(Serialize, Clone)]
 pub struct InfoCaptura {
     pub porta: u16,
     pub filtro: Option<String>,
@@ -118,6 +120,8 @@ pub struct Recursos {
 /// Estado completo, para a janela se montar (ou remontar depois de recarregar).
 #[derive(Serialize)]
 pub struct Resumo {
+    /// `None` se ainda não houve captura.
+    pub info: Option<InfoCaptura>,
     pub total: u64,
     pub com_alerta: usize,
     pub capturando: bool,
@@ -258,6 +262,7 @@ pub fn iniciar_captura(
     };
 
     *estado.dados() = Some(Dados {
+        info: info.clone(),
         sessao: Sessao::default(),
         csv: Some(csv),
         caminho_ident,
@@ -359,6 +364,7 @@ pub fn resumo(estado: State<'_, Estado>) -> Resumo {
     let guarda = estado.dados();
     let Some(dados) = guarda.as_ref() else {
         return Resumo {
+            info: None,
             total: 0,
             com_alerta: 0,
             capturando,
@@ -367,6 +373,7 @@ pub fn resumo(estado: State<'_, Estado>) -> Resumo {
     };
     let s = &dados.sessao;
     Resumo {
+        info: Some(dados.info.clone()),
         total: s.total,
         com_alerta: s.com_alerta(),
         capturando,

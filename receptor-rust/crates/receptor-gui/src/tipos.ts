@@ -49,6 +49,8 @@ export interface GrupoResumo {
 }
 
 export interface Resumo {
+  /** null se ainda não houve captura. */
+  info: InfoCaptura | null;
   total: number;
   com_alerta: number;
   capturando: boolean;

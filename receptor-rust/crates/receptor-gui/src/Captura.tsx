@@ -113,12 +113,16 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
     return () => desligar.forEach((p) => p.then((f) => f()));
   }, [atualizarDetalhe]);
 
-  // Relógio do cabeçalho (para quando a captura para).
+  // Relógio do cabeçalho, contado do início da captura (e não de quando a
+  // janela abriu, para não zerar se ela recarregar). Para junto com a captura.
   useEffect(() => {
+    const inicio = info ? Date.parse(info.inicio) : Date.now();
+    const atualizar = () => setSegundos(Math.max(0, Math.floor((Date.now() - inicio) / 1000)));
+    atualizar();
     if (!capturando) return;
-    const id = setInterval(() => setSegundos((s) => s + 1), 1000);
+    const id = setInterval(atualizar, 1000);
     return () => clearInterval(id);
-  }, [capturando]);
+  }, [capturando, info]);
 
   // Detalhe acompanha a seleção; a primeira mensagem do IP aparece sozinha.
   useEffect(atualizarDetalhe, [ipAtual, msgSel, mensagens.length > 0, atualizarDetalhe]);

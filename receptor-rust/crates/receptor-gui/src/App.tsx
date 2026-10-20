@@ -16,7 +16,7 @@ export function App() {
   useEffect(() => {
     api.versao().then(setVersao);
     // Se a janela recarregar no meio de uma captura, volta direto para ela.
-    api.resumo().then((r) => r.capturando && setTela({ nome: "captura", info: null }));
+    api.resumo().then((r) => r.capturando && setTela({ nome: "captura", info: r.info }));
   }, []);
 
   return tela.nome === "config" ? (
