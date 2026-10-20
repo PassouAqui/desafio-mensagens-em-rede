@@ -3,7 +3,9 @@ name: CI e Release
 # Um workflow só para tudo:
 #   - testar: fmt + clippy + testes no Linux, Mac e Windows (push, PR e manual)
 #   - release-please: mantém o PR de release na main (só em push na main)
-#   - build: compila e publica os binários quando sai uma release
+#   - build: compila e publica os binários da TUI quando sai uma release
+#   - instaladores-gui: instaladores da GUI (dmg, msi/exe, deb/rpm/AppImage),
+#     anexados à release; rodando manualmente, ficam como artefatos do run
 on:
   push:
     branches: [main]
@@ -35,6 +37,10 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: clippy, rustfmt
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: receptor-rust -> target
+
       - name: Formatação
         run: cargo fmt --all -- --check
 
@@ -62,7 +68,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev file
 
       - uses: actions/setup-node@v7
         with:
@@ -74,6 +80,10 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: receptor-rust -> target
 
       - name: Frontend (tipos e build)
         run: |
@@ -126,6 +136,10 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: receptor-rust -> target
+
       - name: Compilar (release)
         working-directory: receptor-rust
         run: cargo build --release --locked
@@ -147,3 +161,92 @@ jobs:
         with:
           tag_name: ${{ needs.release-please.outputs.tag_name }}
           files: ${{ steps.nomear.outputs.arquivo }}
+
+  # Instaladores da GUI. Na release, vão anexados a ela; rodando o workflow à
+  # mão (Actions → CI e Release → Run workflow), ficam como artefatos do run,
+  # para testar antes de lançar.
+  instaladores-gui:
+    permissions:
+      contents: write
+    needs: [testar, testar-gui, release-please]
+    if: >-
+      ${{ !cancelled()
+      && needs.testar.result == 'success'
+      && needs.testar-gui.result == 'success'
+      && (needs.release-please.outputs.release_created == 'true'
+          || github.event_name == 'workflow_dispatch') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            args: ""
+            alvos: ""
+            pasta: release
+          # Universal: um .dmg só para Intel e Apple Silicon.
+          - os: macos-latest
+            args: --target universal-apple-darwin
+            alvos: aarch64-apple-darwin,x86_64-apple-darwin
+            pasta: universal-apple-darwin/release
+          - os: windows-latest
+            args: ""
+            alvos: ""
+            pasta: release
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: receptor-rust/crates/receptor-gui
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Bibliotecas do WebView (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev file
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: receptor-rust/crates/receptor-gui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.alvos }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: receptor-rust -> target
+
+      - name: Gerar instaladores
+        run: |
+          npm ci
+          npx tauri build ${{ matrix.args }}
+
+      - name: Juntar os instaladores
+        shell: bash
+        run: |
+          mkdir -p instaladores
+          bundle=../../target/${{ matrix.pasta }}/bundle
+          for f in "$bundle"/dmg/*.dmg "$bundle"/msi/*.msi "$bundle"/nsis/*.exe \
+                   "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm "$bundle"/appimage/*.AppImage; do
+            if [ -e "$f" ]; then cp "$f" instaladores/; fi
+          done
+          ls -la instaladores
+          test -n "$(ls instaladores)"
+
+      - name: Anexar à Release
+        if: ${{ needs.release-please.outputs.release_created == 'true' }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.release-please.outputs.tag_name }}
+          files: receptor-rust/crates/receptor-gui/instaladores/*
+
+      - name: Guardar como artefato (execução manual)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: instaladores-${{ runner.os }}
+          path: receptor-rust/crates/receptor-gui/instaladores/*
