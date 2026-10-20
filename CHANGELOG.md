@@ -5,8 +5,7 @@
 
 ### Features
 
-* interface grafica do receptor em Tauri ([d65faa8](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/d65faa8425d22f7b2c68a73fddf528a443be48c3))
-* interface gráfica do receptor em Tauri ([a97cf5b](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/a97cf5b28568ed95db9da93221713c54f0672992))
+* interface gráfica do receptor em Tauri ([#21](https://github.com/Jpdsf/desafio-mensagens-em-rede/pull/21)) ([d65faa8](https://github.com/Jpdsf/desafio-mensagens-em-rede/commit/d65faa8425d22f7b2c68a73fddf528a443be48c3))
 
 ## [1.0.0](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v0.9.0...receptor-v1.0.0) (2026-10-19)
 
