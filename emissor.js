@@ -31,6 +31,9 @@ const ORIGEM = process.env.ORIGEM || (IFACE ? IFACE.address : null);
 const PORTA = Number(process.env.PORTA || 80);
 const INTERVALO = Number(process.env.INTERVALO || 60) * 1000; // guia: 1 frase por minuto
 const FORMATO = (process.env.FORMATO || "texto").toLowerCase();
+// TTL fixo em todos os pacotes. O padrão de cada sistema denuncia quem enviou
+// (64 = macOS/Linux, 128 = Windows); 128 faz o Mac se passar pela maioria.
+const TTL = Number(process.env.TTL || 128);
 
 // Ordem de envio: as 4 pistas ficam espalhadas (posições 3, 8, 13 e 18) e os
 // despistes apontam para ramos vizinhos (academia, dieta, saúde mental e
@@ -62,29 +65,36 @@ function payload(frase) {
   return FORMATO === "json" ? JSON.stringify({ frase }) : frase;
 }
 
-const socket = dgram.createSocket("udp4");
-
-socket.on("error", (err) => {
-  console.error("erro no socket:", err.message);
-  socket.close();
-  process.exit(1);
-});
-
-function aoLigar() {
-  socket.setBroadcast(true);
-  const via = ORIGEM ? ` | via ${ORIGEM}` : "";
-  console.log(
-    `Emissor → UDP broadcast ${DESTINO}:${PORTA} ` +
-      `| formato=${FORMATO} | intervalo=${INTERVALO / 1000}s${via}`
-  );
-  enviar();
-  timer = setInterval(enviar, INTERVALO);
+// Porta de origem aleatória a cada frase: cada envio usa um socket novo, então
+// a porta não serve para ligar as frases entre si nem a uma execução do emissor.
+function portaAleatoria() {
+  return 49152 + Math.floor(Math.random() * (65536 - 49152));
 }
 
-if (ORIGEM) {
-  socket.bind(0, ORIGEM, aoLigar);
-} else {
-  socket.bind(aoLigar);
+function enviarPorSocketNovo(buf, aoTerminar, tentativas = 3) {
+  const socket = dgram.createSocket("udp4");
+  socket.once("error", (err) => {
+    socket.close();
+    if (err.code === "EADDRINUSE" && tentativas > 1) {
+      enviarPorSocketNovo(buf, aoTerminar, tentativas - 1);
+    } else {
+      aoTerminar(err);
+    }
+  });
+  const porta = portaAleatoria();
+  const aoLigar = () => {
+    socket.setBroadcast(true);
+    socket.setTTL(TTL);
+    socket.send(buf, 0, buf.length, PORTA, DESTINO, (err) => {
+      socket.close();
+      aoTerminar(err, porta);
+    });
+  };
+  if (ORIGEM) {
+    socket.bind(porta, ORIGEM, aoLigar);
+  } else {
+    socket.bind(porta, aoLigar);
+  }
 }
 
 let i = 0;
@@ -93,17 +103,24 @@ let timer = null;
 function enviar() {
   const frase = frases[i % frases.length];
   const buf = Buffer.from(payload(frase), "utf8");
-  socket.send(buf, 0, buf.length, PORTA, DESTINO, (err) => {
+  enviarPorSocketNovo(buf, (err, porta) => {
     const hora = new Date().toLocaleTimeString("pt-BR");
     if (err) console.error(hora, "falha ao enviar:", err.message);
-    else console.log(hora, `→ [${DESTINO}:${PORTA}]`, frase);
+    else console.log(hora, `→ [${DESTINO}:${PORTA}] (origem :${porta})`, frase);
   });
   i++;
 }
 
+const via = ORIGEM ? ` | via ${ORIGEM}` : "";
+console.log(
+  `Emissor → UDP broadcast ${DESTINO}:${PORTA} ` +
+    `| formato=${FORMATO} | intervalo=${INTERVALO / 1000}s | ttl=${TTL}${via}`
+);
+enviar();
+timer = setInterval(enviar, INTERVALO);
+
 process.on("SIGINT", () => {
   if (timer) clearInterval(timer);
-  socket.close();
   console.log("\nemissor encerrado.");
   process.exit(0);
 });
