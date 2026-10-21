@@ -116,7 +116,9 @@ console.log(
   `Emissor → UDP broadcast ${DESTINO}:${PORTA} ` +
     `| formato=${FORMATO} | intervalo=${INTERVALO / 1000}s | ttl=${TTL}${via}`
 );
-enviar();
+// Pequena espera antes do 1o envio: evita o primeiro datagrama de broadcast
+// "cair" enquanto a interface/rota ainda nao esta totalmente pronta.
+setTimeout(enviar, 500);
 timer = setInterval(enviar, INTERVALO);
 
 process.on("SIGINT", () => {
