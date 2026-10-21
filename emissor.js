@@ -1,6 +1,33 @@
 const dgram = require("dgram");
+const os = require("os");
 
-const DESTINO = process.env.DESTINO || "255.255.255.255";
+// Escolhe a interface fisica (Wi-Fi/Ethernet), ignorando as virtuais (WSL,
+// Docker, VirtualBox...), para nao mandar o broadcast pela interface errada.
+function escolherInterface() {
+  const todas = [];
+  for (const [nome, addrs] of Object.entries(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family === "IPv4" && !a.internal) todas.push({ nome, ...a });
+    }
+  }
+  const fisicas = todas.filter(
+    (c) => !/wsl|veth|docker|virtual|vbox|hyper-?v|loopback/i.test(c.nome)
+  );
+  const lista = fisicas.length ? fisicas : todas;
+  return lista.find((c) => /wi-?fi|wlan|ethernet|eth/i.test(c.nome)) || lista[0] || null;
+}
+
+function broadcastDe(ip, mask) {
+  const a = ip.split(".").map(Number);
+  const m = mask.split(".").map(Number);
+  return a.map((o, i) => o | (~m[i] & 255)).join(".");
+}
+
+const IFACE = escolherInterface();
+
+const DESTINO =
+  process.env.DESTINO || (IFACE ? broadcastDe(IFACE.address, IFACE.netmask) : "255.255.255.255");
+const ORIGEM = process.env.ORIGEM || (IFACE ? IFACE.address : null);
 const PORTA = Number(process.env.PORTA || 80);
 const INTERVALO = Number(process.env.INTERVALO || 60) * 1000; // guia: 1 frase por minuto
 const FORMATO = (process.env.FORMATO || "texto").toLowerCase();
@@ -43,15 +70,22 @@ socket.on("error", (err) => {
   process.exit(1);
 });
 
-socket.bind(() => {
+function aoLigar() {
   socket.setBroadcast(true);
+  const via = ORIGEM ? ` | via ${ORIGEM}` : "";
   console.log(
     `Emissor → UDP broadcast ${DESTINO}:${PORTA} ` +
-      `| formato=${FORMATO} | intervalo=${INTERVALO / 1000}s`
+      `| formato=${FORMATO} | intervalo=${INTERVALO / 1000}s${via}`
   );
   enviar();
   timer = setInterval(enviar, INTERVALO);
-});
+}
+
+if (ORIGEM) {
+  socket.bind(0, ORIGEM, aoLigar);
+} else {
+  socket.bind(aoLigar);
+}
 
 let i = 0;
 let timer = null;
