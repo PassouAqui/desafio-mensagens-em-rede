@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.0](https://github.com/PassouAqui/desafio-mensagens-em-rede/compare/receptor-v1.2.0...receptor-v1.3.0) (2026-10-28)
+
+
+### Features
+
+* **gui:** quadros redimensionáveis com divisórias arrastáveis ([#39](https://github.com/PassouAqui/desafio-mensagens-em-rede/issues/39)) ([3bdd55e](https://github.com/PassouAqui/desafio-mensagens-em-rede/commit/3bdd55e3aeda885bcd24382ada80e9b2a0fe1c17))
+
+
+### Bug Fixes
+
+* **gui:** mensagens longas quebram de linha em vez de serem cortadas ([#38](https://github.com/PassouAqui/desafio-mensagens-em-rede/issues/38)) ([a6f0323](https://github.com/PassouAqui/desafio-mensagens-em-rede/commit/a6f03238695305377f8e2dbab6ac7bd66cba0907))
+
 ## [1.2.0](https://github.com/PassouAqui/desafio-mensagens-em-rede/compare/receptor-v1.1.1...receptor-v1.2.0) (2026-10-28)
 
 
