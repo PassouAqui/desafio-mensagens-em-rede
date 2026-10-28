@@ -109,7 +109,11 @@ pub struct Lote {
 #[derive(Serialize, Clone)]
 pub struct Recursos {
     pub cpu_processo: f32,
+    /// Memória real do processo do receptor (a que o monitor do sistema mostra).
     pub memoria_processo: u64,
+    /// Memória real do WebView que desenha a janela (soma dos processos filhos).
+    /// `null` no macOS, onde o WebKit não roda como filho do app.
+    pub memoria_janela: Option<u64>,
     pub cpu_sistema: f32,
     pub memoria_usada: u64,
     pub memoria_total: u64,
@@ -461,7 +465,7 @@ fn processar(app: AppHandle, rx: Receiver<Mensagem>, trafego: Arc<Trafego>) {
 
 /// Uma vez por segundo, manda à janela CPU/memória e o tráfego do segundo.
 fn medir_recursos(app: AppHandle, parar: Arc<AtomicBool>, trafego: Arc<Trafego>) {
-    let mut monitor = Monitor::novo();
+    let mut monitor = Monitor::com_filhos();
     let mut proxima = Instant::now() + Duration::from_secs(1);
     while !parar.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(100));
@@ -475,6 +479,7 @@ fn medir_recursos(app: AppHandle, parar: Arc<AtomicBool>, trafego: Arc<Trafego>)
             Recursos {
                 cpu_processo: uso.cpu_processo,
                 memoria_processo: uso.mem_processo,
+                memoria_janela: uso.mem_filhos,
                 cpu_sistema: uso.cpu_sistema,
                 memoria_usada: uso.mem_usada,
                 memoria_total: uso.mem_total,

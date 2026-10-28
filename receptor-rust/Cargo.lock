@@ -3434,11 +3434,13 @@ checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 name = "receptor-core"
 version = "1.1.1"
 dependencies = [
+ "libc",
  "printpdf",
  "serde_json",
  "socket2",
  "sysinfo",
  "thiserror 2.0.21",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -62,6 +62,7 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
   const [detalhe, setDetalhe] = useState<DetalheMsg | null>(null);
   const [series, setSeries] = useState<Series>({ cpu: [], memoria: [], mensagens: [], bytes: [] });
   const [ultimoBytes, setUltimoBytes] = useState(0);
+  const [memoriaJanela, setMemoriaJanela] = useState<number | null>(null);
   const [status, setStatus] = useState("Capturando... selecione um IP e Enter para nomear.");
   const [nomeando, setNomeando] = useState<string | null>(null);
   const [segundos, setSegundos] = useState(0);
@@ -108,6 +109,7 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
           bytes: adicionar(s.bytes, r.bytes_por_segundo),
         }));
         setUltimoBytes(r.bytes_por_segundo);
+        setMemoriaJanela(r.memoria_janela);
       }),
     ];
     return () => desligar.forEach((p) => p.then((f) => f()));
@@ -303,7 +305,16 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
           rotulo={(v) => `${v.toFixed(0)}%`}
         />
         <Grafico
-          titulo={`memória ${(series.memoria.at(-1) ?? 0).toFixed(0)} MB`}
+          titulo={
+            memoriaJanela === null
+              ? `memória ${(series.memoria.at(-1) ?? 0).toFixed(0)} MB`
+              : `memória ${(series.memoria.at(-1) ?? 0).toFixed(0)} MB · janela ${humano(memoriaJanela)}`
+          }
+          dica={
+            memoriaJanela === null
+              ? "Só o processo do receptor. No macOS, a janela (WebKit) aparece à parte no Monitor de Atividade: \"tauri://localhost\" e \"Receptor Graphics and Media\"."
+              : "Receptor (gráfico) e, ao lado, o WebView que desenha a janela. Mesmos números do monitor do sistema."
+          }
           serie={series.memoria}
           cor="var(--secundaria)"
           rotulo={(v) => `${v.toFixed(0)} MB`}
