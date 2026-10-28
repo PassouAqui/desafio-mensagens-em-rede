@@ -115,19 +115,45 @@ input:focus {
 .cartao button { padding: 10px; }
 
 /* ---------- Captura ---------- */
+/* Colunas e linhas vêm do layout ajustável (Captura.tsx): as divisórias
+   ocupam o espaço entre os quadros. */
 .tela-captura {
   height: 100%;
   display: grid;
-  grid-template-columns: 240px minmax(280px, 0.9fr) minmax(360px, 1.3fr);
-  grid-template-rows: auto minmax(0, 1fr) 150px auto;
-  gap: 8px;
   padding: 8px;
 }
 .cabecalho,
+.divisoria.horizontal,
 .graficos,
 .rodape {
   grid-column: 1 / -1;
 }
+.cabecalho { margin-bottom: 8px; }
+.rodape { margin-top: 8px; }
+
+/* Divisória arrastável (Divisoria.tsx): uma linha fina que acende ao passar. */
+.divisoria {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+.divisoria.vertical { cursor: col-resize; }
+.divisoria.horizontal { cursor: row-resize; }
+.divisoria::after {
+  content: "";
+  position: absolute;
+  border-radius: 2px;
+  background: transparent;
+  transition: background 0.15s;
+}
+.divisoria.vertical::after { top: 30%; bottom: 30%; left: 3px; width: 2px; }
+.divisoria.horizontal::after { left: 45%; right: 45%; top: 3px; height: 2px; }
+.divisoria:hover::after,
+.divisoria.arrastando::after { background: var(--acento); }
+.divisoria.vertical:hover::after,
+.divisoria.vertical.arrastando::after { top: 0; bottom: 0; }
+.divisoria.horizontal:hover::after,
+.divisoria.horizontal.arrastando::after { left: 0; right: 0; }
 
 .cabecalho {
   display: flex;
