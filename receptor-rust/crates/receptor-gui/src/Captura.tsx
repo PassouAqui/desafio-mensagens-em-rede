@@ -8,7 +8,14 @@ import { ABAS, Detalhe, type Aba } from "./Detalhe";
 import { adicionar, Grafico } from "./Grafico";
 import { ListaVirtual } from "./ListaVirtual";
 import { decorrido, horaMs, humano } from "./formato";
-import type { Detalhe as DetalheMsg, InfoCaptura, Lote, ResumoMensagem } from "./tipos";
+import type {
+  Detalhe as DetalheMsg,
+  InfoCaptura,
+  Lote,
+  Origem,
+  Parecidos,
+  ResumoMensagem,
+} from "./tipos";
 
 interface Grupo {
   ip: string;
@@ -65,11 +72,17 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
   const [memoriaJanela, setMemoriaJanela] = useState<number | null>(null);
   const [status, setStatus] = useState("Capturando... selecione um IP e Enter para nomear.");
   const [nomeando, setNomeando] = useState<string | null>(null);
+  /** Outro IP que recebe o nome junto (ao aceitar uma sugestão sem nomes). */
+  const [nomearTambem, setNomearTambem] = useState<string | null>(null);
+  const [origens, setOrigens] = useState<Map<string, Origem>>(new Map());
+  const [parecidos, setParecidos] = useState<Parecidos | null>(null);
   const [segundos, setSegundos] = useState(0);
 
   const ips = useMemo(() => [...grupos.keys()].sort(), [grupos]);
   const ipAtual = ips[ipSel] ?? null;
   const mensagens = (ipAtual && grupos.get(ipAtual)?.mensagens) || [];
+  const nomeDe = (ip: string) => origens.get(ip)?.grupo ?? grupos.get(ip)?.nome ?? null;
+  const totalGrupos = new Set(ips.map(nomeDe).filter((n) => n !== null)).size;
 
   // A seleção atual, para o listener de lotes (que não vê o estado novo).
   const selecao = useRef<{ ip: string | null; indice: number }>({ ip: null, indice: 0 });
@@ -79,6 +92,12 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
     const { ip, indice } = selecao.current;
     if (ip === null) return setDetalhe(null);
     api.detalhe(ip, indice).then(setDetalhe);
+  }, []);
+
+  const atualizarParecidos = useCallback(() => {
+    const { ip } = selecao.current;
+    if (ip === null) return setParecidos(null);
+    api.parecidos(ip).then(setParecidos);
   }, []);
 
   // Estado inicial (inclusive se a janela recarregar no meio da captura).
@@ -101,6 +120,10 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
         const { ip, indice } = selecao.current;
         if (lote.atualizadas.some((r) => r.ip === ip && r.indice === indice)) atualizarDetalhe();
       }),
+      api.aoReceberOrigens((lista) => {
+        setOrigens(new Map(lista.map((o) => [o.ip, o])));
+        atualizarParecidos();
+      }),
       api.aoMedirRecursos((r) => {
         setSeries((s) => ({
           cpu: adicionar(s.cpu, r.cpu_processo),
@@ -113,7 +136,7 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
       }),
     ];
     return () => desligar.forEach((p) => p.then((f) => f()));
-  }, [atualizarDetalhe]);
+  }, [atualizarDetalhe, atualizarParecidos]);
 
   // Relógio do cabeçalho, contado do início da captura (e não de quando a
   // janela abriu, para não zerar se ela recarregar). Para junto com a captura.
@@ -128,6 +151,7 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
 
   // Detalhe acompanha a seleção; a primeira mensagem do IP aparece sozinha.
   useEffect(atualizarDetalhe, [ipAtual, msgSel, mensagens.length > 0, atualizarDetalhe]);
+  useEffect(atualizarParecidos, [ipAtual, atualizarParecidos]);
 
   const moverIp = (passo: number) => {
     const novo = Math.min(Math.max(ipSel + passo, 0), Math.max(ips.length - 1, 0));
@@ -153,21 +177,63 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
     }
   };
 
+  /** Mostra o nome novo na hora (o evento `origens` confirma em até 1 s). */
+  const mostrarNome = (lista: string[], nome: string | null) => {
+    setGrupos((g) => {
+      const proximo = new Map(g);
+      for (const ip of lista) {
+        const grupo = proximo.get(ip);
+        if (grupo) proximo.set(ip, { ...grupo, nome });
+      }
+      return proximo;
+    });
+    setOrigens((o) => {
+      const proximo = new Map(o);
+      for (const ip of lista) {
+        const origem = proximo.get(ip);
+        if (origem) proximo.set(ip, { ...origem, grupo: nome });
+      }
+      return proximo;
+    });
+    atualizarParecidos();
+  };
+
   const salvarNome = async () => {
     if (ipAtual === null || nomeando === null) return;
+    const lista = nomearTambem ? [ipAtual, nomearTambem] : [ipAtual];
     try {
-      const nome = await api.nomearIp(ipAtual, nomeando);
-      setGrupos((g) => {
-        const proximo = new Map(g);
-        const grupo = proximo.get(ipAtual);
-        if (grupo) proximo.set(ipAtual, { ...grupo, nome });
-        return proximo;
-      });
-      setStatus(nome ? `${ipAtual} identificado como "${nome}".` : `Identificação de ${ipAtual} removida.`);
+      const nome = await api.nomearIp(ipAtual, nomeando, nomearTambem);
+      mostrarNome(lista, nome);
+      const quem = lista.join(" e ");
+      setStatus(nome ? `${quem} identificado(s) como "${nome}".` : `Identificação de ${quem} removida.`);
     } catch (e) {
       setStatus(`Erro ao salvar a identificação: ${e}`);
     }
     setNomeando(null);
+    setNomearTambem(null);
+  };
+
+  /** Junta o IP selecionado com `outro` (a sugestão mais forte, na tecla s). */
+  const juntar = async (outro: string | null | undefined) => {
+    if (ipAtual === null) return;
+    if (!outro) return setStatus(`Nenhuma sugestão para ${ipAtual}.`);
+    try {
+      const r = await api.juntar(ipAtual, outro);
+      if (r.resultado === "feito") {
+        mostrarNome([r.ip_nomeado], r.nome);
+        setStatus(`${r.ip_nomeado} entrou no grupo "${r.nome}".`);
+      } else if (r.resultado === "sem_nome") {
+        setNomearTambem(outro);
+        setNomeando("");
+        setStatus(`Nome do grupo de ${ipAtual} e ${outro} (Enter salva, Esc cancela).`);
+      } else {
+        setStatus(
+          `${ipAtual} é "${r.nome_a}" e ${outro} é "${r.nome_b}": renomeie um deles com Enter para juntar.`,
+        );
+      }
+    } catch (e) {
+      setStatus(`Erro ao juntar: ${e}`);
+    }
   };
 
   // Atalhos de teclado iguais aos da TUI (fora da caixa de nome).
@@ -181,15 +247,17 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
       if (e.key === "Tab") passoFoco(e.shiftKey ? -1 : 1);
       else if (e.key === "ArrowLeft") passoAba(-1);
       else if (e.key === "ArrowRight") passoAba(1);
-      else if (e.key >= "1" && e.key <= "5") setAba(ABAS[Number(e.key) - 1]);
+      else if (e.key >= "1" && e.key <= "6") setAba(ABAS[Number(e.key) - 1]);
       else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
         const passo = e.key === "ArrowUp" ? -1 : 1;
         if (foco === "ips") moverIp(passo);
         else if (foco === "mensagens") moverMensagem(passo);
         else return; // no detalhe, as setas rolam o conteúdo normalmente
       } else if (e.key === "Enter" && ipAtual !== null) {
-        setNomeando(grupos.get(ipAtual)?.nome ?? "");
-      } else if (e.key === "d" || e.key === "D") dossie();
+        setNomearTambem(null);
+        setNomeando(nomeDe(ipAtual) ?? "");
+      } else if (e.key === "s" || e.key === "S") juntar(ipAtual && origens.get(ipAtual)?.parecido_com);
+      else if (e.key === "d" || e.key === "D") dossie();
       else return;
       e.preventDefault();
     };
@@ -206,6 +274,7 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
         <span>{decorrido(segundos)}</span>
         <span className="valor">{total} msgs</span>
         <span className="valor">{ips.length} IPs</span>
+        <span className="sucesso">{totalGrupos} grupos</span>
         <span className="alerta">{comAlerta} com alerta</span>
         <span className={capturando ? "rec" : "parado"}>{capturando ? "● REC" : "■ PARADO"}</span>
         <span className="espaco" />
@@ -230,13 +299,21 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
           vazio={<p className="apagado">Aguardando mensagens...</p>}
           linha={(i) => {
             const g = grupos.get(ips[i])!;
+            const o = origens.get(g.ip);
+            const nome = nomeDe(g.ip);
             const alertas = g.mensagens.filter((m) => m.alertas.length > 0).length;
             return (
               <>
                 <span>{g.ip}</span>
-                <span className="apagado"> ({g.mensagens.length})</span>
+                {o?.hostname && <span className="valor"> {o.hostname}</span>}
+                <span className="apagado"> ({g.mensagens.length}) {o?.por_minuto ?? 0}/min</span>
                 {alertas > 0 && <span className="alerta"> !{alertas}</span>}
-                {g.nome && <span className="sucesso"> ✓ {g.nome}</span>}
+                {nome && <span className="sucesso"> ✓ {nome}</span>}
+                {o?.parecido_com && (
+                  <span className="acento" title="Parece o mesmo grupo: veja a aba Parecidos (6) ou tecle s">
+                    {" "}≈ {o.parecido_com}
+                  </span>
+                )}
               </>
             );
           }}
@@ -249,12 +326,20 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
               salvarNome();
             }}
           >
-            <label>Nome de {ipAtual}</label>
+            <label>
+              Nome de {ipAtual}
+              {nomearTambem && ` e ${nomearTambem}`}
+            </label>
             <input
               autoFocus
               value={nomeando}
               onChange={(e) => setNomeando(e.target.value)}
-              onKeyDown={(e) => e.key === "Escape" && setNomeando(null)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setNomeando(null);
+                  setNomearTambem(null);
+                }
+              }}
               placeholder="vazio remove o nome"
             />
           </form>
@@ -292,9 +377,19 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
         onClick={() => setFoco("detalhe")}
       >
         <h3>
-          {detalhe && ipAtual ? `Mensagem ${msgSel + 1}/${mensagens.length} · ${ipAtual}` : "Mensagem"}
+          {aba === "Parecidos" && ipAtual
+            ? `Parecidos · ${ipAtual}`
+            : detalhe && ipAtual
+              ? `Mensagem ${msgSel + 1}/${mensagens.length} · ${ipAtual}`
+              : "Mensagem"}
         </h3>
-        <Detalhe aba={aba} aoTrocarAba={setAba} detalhe={detalhe} />
+        <Detalhe
+          aba={aba}
+          aoTrocarAba={setAba}
+          detalhe={detalhe}
+          parecidos={parecidos}
+          aoJuntar={juntar}
+        />
       </section>
 
       <div className="graficos">
@@ -330,7 +425,7 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
           <div className="campo"><span className="apagado">porta</span><span>{info?.porta ?? "?"}</span></div>
           <div className="campo"><span className="apagado">filtro</span><span>{info?.filtro ?? "todos"}</span></div>
           <div className="campo"><span className="apagado">csv</span><span title={info?.csv}>{info?.csv ?? "?"}</span></div>
-          <div className="campo"><span className="apagado">nomeados</span><span>{[...grupos.values()].filter((g) => g.nome).length}</span></div>
+          <div className="campo"><span className="apagado">grupos</span><span>{totalGrupos}</span></div>
         </section>
       </div>
 
@@ -338,8 +433,9 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
         {[
           ["Tab", "coluna"],
           ["↑↓", "navegar"],
-          ["←→/1-5", "aba"],
+          ["←→/1-6", "aba"],
           ["Enter", "nomear IP"],
+          ["s", "juntar"],
           ["d", "dossiê"],
         ].map(([tecla, descricao]) => (
           <span key={tecla}>

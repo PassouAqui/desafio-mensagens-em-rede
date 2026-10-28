@@ -1,18 +1,22 @@
-// Detalhe da mensagem selecionada, com as mesmas abas da TUI.
+// Detalhe da mensagem selecionada, com as mesmas abas da TUI. A aba
+// Parecidos é do IP (não da mensagem): hostname e IPs do mesmo grupo.
 
-import type { Detalhe as DetalheMsg } from "./tipos";
+import type { Detalhe as DetalheMsg, Parecidos } from "./tipos";
 import { horaMs } from "./formato";
 
-export const ABAS = ["Texto", "Hex", "JSON", "Alertas", "Info"] as const;
+export const ABAS = ["Texto", "Hex", "JSON", "Alertas", "Info", "Parecidos"] as const;
 export type Aba = (typeof ABAS)[number];
 
 interface Props {
   aba: Aba;
   aoTrocarAba: (aba: Aba) => void;
   detalhe: DetalheMsg | null;
+  parecidos: Parecidos | null;
+  /** Junta o IP selecionado com `outro`. */
+  aoJuntar: (outro: string) => void;
 }
 
-export function Detalhe({ aba, aoTrocarAba, detalhe }: Props) {
+export function Detalhe({ aba, aoTrocarAba, detalhe, parecidos, aoJuntar }: Props) {
   return (
     <>
       <nav className="abas">
@@ -27,8 +31,14 @@ export function Detalhe({ aba, aoTrocarAba, detalhe }: Props) {
         ))}
       </nav>
       <div className="conteudo-aba">
-        {detalhe ? (
-          <ConteudoAba aba={aba} d={detalhe} />
+        {aba === "Parecidos" ? (
+          parecidos ? (
+            <ConteudoParecidos p={parecidos} aoJuntar={aoJuntar} />
+          ) : (
+            <p className="apagado">Selecione um IP.</p>
+          )
+        ) : detalhe ? (
+          <ConteudoAba aba={aba as Exclude<Aba, "Parecidos">} d={detalhe} />
         ) : (
           <p className="apagado">Selecione um IP e uma mensagem.</p>
         )}
@@ -37,7 +47,50 @@ export function Detalhe({ aba, aoTrocarAba, detalhe }: Props) {
   );
 }
 
-function ConteudoAba({ aba, d }: { aba: Aba; d: DetalheMsg }) {
+function ConteudoParecidos({ p, aoJuntar }: { p: Parecidos; aoJuntar: (outro: string) => void }) {
+  return (
+    <>
+      <Campo
+        rotulo="hostname"
+        valor={p.hostname ? `${p.hostname} (por ${p.fonte})` : "não respondeu (NetBIOS, mDNS, DNS reverso)"}
+      />
+      <Campo rotulo="taxa" valor={`${p.por_minuto} msg/min`} />
+      <Campo rotulo="grupo" valor={p.grupo ?? "(sem nome)"} />
+      {p.sugestoes.length === 0 ? (
+        <p className="apagado">Nenhum outro IP parecido (frases ou hostname).</p>
+      ) : (
+        <ul className="lista-parecidos">
+          {p.sugestoes.map((s, i) => (
+            <li key={s.outro}>
+              <div className="parecido-titulo">
+                <strong className="acento">
+                  ≈ {s.outro}
+                  {s.outro_hostname && ` (${s.outro_hostname})`}
+                  {s.outro_grupo && ` [${s.outro_grupo}]`}
+                </strong>
+                <button onClick={() => aoJuntar(s.outro)}>
+                  Juntar{i === 0 && <span className="atalho"> s</span>}
+                </button>
+              </div>
+              <p>{s.motivo}</p>
+              {s.frases.map((f) => (
+                <div className="par-frases" key={f.deste}>
+                  <span className="valor">{(f.similaridade * 100).toFixed(0)}%</span>
+                  <div>
+                    <div><span className="apagado">este: </span>{f.deste}</div>
+                    <div><span className="apagado">outro: </span>{f.daquele}</div>
+                  </div>
+                </div>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function ConteudoAba({ aba, d }: { aba: Exclude<Aba, "Parecidos">; d: DetalheMsg }) {
   switch (aba) {
     case "Texto":
       return (

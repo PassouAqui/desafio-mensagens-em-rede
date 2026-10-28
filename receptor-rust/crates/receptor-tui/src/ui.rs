@@ -201,9 +201,9 @@ fn tela_captura(f: &mut Frame, app: &App) {
             Span::raw("Total recebido: "),
             Span::styled(app.sessao.total.to_string(), valor),
             Span::raw("   IPs: "),
-            Span::styled(app.sessao.grupos.len().to_string(), valor),
-            Span::raw("   Identificados: "),
-            Span::styled(app.sessao.identificacoes.len().to_string(), valor),
+            Span::styled(app.sessao.por_ip.len().to_string(), valor),
+            Span::raw("   Grupos identificados: "),
+            Span::styled(app.sessao.grupos().len().to_string(), valor),
             Span::raw("   Início: "),
             Span::styled(so_hora(&app.inicio_captura).to_string(), valor),
         ]),
@@ -219,14 +219,14 @@ fn tela_captura(f: &mut Frame, app: &App) {
         .constraints([Constraint::Length(38), Constraint::Min(20)])
         .split(vertical[1]);
 
-    // Coluna esquerda: lista de IPs (grupos), com seleção e identificação.
+    // Coluna esquerda: lista de IPs, com seleção, grupo, hostname e taxa.
     let mut itens: Vec<Line> = Vec::new();
-    if app.sessao.grupos.is_empty() {
+    if app.sessao.por_ip.is_empty() {
         itens.push(Line::styled("Aguardando mensagens...", tema::apagado()));
     }
-    for (i, (ip, msgs)) in app.sessao.grupos.iter().enumerate() {
+    for (i, (ip, msgs)) in app.sessao.por_ip.iter().enumerate() {
         let selecionado = i == app.ip_sel;
-        let nome = app.sessao.identificacoes.get(ip);
+        let nome = app.sessao.grupo(ip);
         let rotulo = match nome {
             Some(n) => format!("{ic_ok} {ip}  [{n}]"),
             None => format!("{ic_grupo} {ip} ({})", msgs.len()),
@@ -239,6 +239,7 @@ fn tela_captura(f: &mut Frame, app: &App) {
             Style::default()
         };
         itens.push(Line::from(Span::styled(rotulo, estilo)));
+        itens.push(linha_extra_ip(app, ip));
     }
     f.render_widget(
         Paragraph::new(itens).block(bloco("Grupos (IPs) — ↑/↓", true)),
@@ -248,10 +249,27 @@ fn tela_captura(f: &mut Frame, app: &App) {
     // Coluna direita: frases do IP selecionado.
     let ip_sel = app.ip_selecionado();
     let titulo_dir = match &ip_sel {
-        Some(ip) => format!("Frases de {ip}"),
+        Some(ip) => format!("Frases de {}", app.sessao.rotulo_ip(ip)),
         None => String::from("Frases"),
     };
     let mut dir: Vec<Line> = Vec::new();
+    if let Some(ip) = &ip_sel {
+        if let Some(sugestao) = app.sessao.sugestoes_de(ip).next() {
+            let outro = sugestao.outro(ip);
+            let grupo = app
+                .sessao
+                .grupo(outro)
+                .map_or_else(String::new, |n| format!(" [{n}]"));
+            dir.push(Line::styled(
+                format!(
+                    "≈ Parece o mesmo grupo de {}{grupo}: {}  (s junta)",
+                    app.sessao.rotulo_ip(outro),
+                    sugestao.motivo()
+                ),
+                Style::default().fg(tema::ACENTO),
+            ));
+        }
+    }
     if let Some(msgs) = app.mensagens_do_ip_selecionado() {
         for fr in msgs {
             let (marca, cor) = if fr.tipo == Tipo::Bruto {
@@ -328,6 +346,7 @@ fn tela_captura(f: &mut Frame, app: &App) {
             &[
                 ("↑↓", "grupo"),
                 ("Enter", "identificar"),
+                ("s", "juntar sugestão"),
                 ("d", "dossiê PDF"),
                 ("PgUp/PgDn", "rolar"),
                 ("v", "modo avançado"),
@@ -336,6 +355,29 @@ fn tela_captura(f: &mut Frame, app: &App) {
             &app.status,
         );
     }
+}
+
+/// Segunda linha de um IP na lista: hostname, mensagens no último minuto e,
+/// se houver, a sugestão de mesmo grupo.
+pub fn linha_extra_ip(app: &App, ip: &str) -> Line<'static> {
+    let mut spans = vec![Span::raw("  ")];
+    if let Some(h) = app.sessao.hostname(ip) {
+        spans.push(Span::styled(
+            format!("{h} "),
+            Style::default().fg(tema::SECUNDARIA),
+        ));
+    }
+    spans.push(Span::styled(
+        format!("{}/min", app.sessao.por_minuto(ip)),
+        tema::apagado(),
+    ));
+    if let Some(s) = app.sessao.sugestoes_de(ip).next() {
+        spans.push(Span::styled(
+            format!(" ≈ {}", s.outro(ip)),
+            Style::default().fg(tema::ACENTO),
+        ));
+    }
+    Line::from(spans)
 }
 
 fn tela_emissor(f: &mut Frame, app: &App) {
@@ -495,7 +537,22 @@ mod testes {
         // ← a partir da primeira aba volta para a última.
         app.on_key(KeyCode::Char('1'));
         app.on_key(KeyCode::Left);
-        assert_eq!(app.aba, Aba::Info);
+        assert_eq!(app.aba, Aba::Parecidos);
+    }
+
+    #[test]
+    fn aba_parecidos_mostra_o_ip_parecido_e_as_frases() {
+        let mut app = crate::app::testes::app_mesmo_grupo_em_dois_ips();
+        app.on_key(KeyCode::Char('v'));
+        app.on_key(KeyCode::Char('6'));
+        let tela = texto_da_tela(&app, 180, 40);
+        assert!(tela.contains("≈ 10.0.0.2"), "{tela}");
+        assert!(tela.contains("2 frases parecidas"), "{tela}");
+        assert!(tela.contains("dorme tranquilo"), "{tela}");
+
+        app.on_key(KeyCode::Char('v'));
+        let tela = texto_da_tela(&app, 180, 40);
+        assert!(tela.contains("Parece o mesmo grupo de 10.0.0.2"), "{tela}");
     }
 
     #[test]

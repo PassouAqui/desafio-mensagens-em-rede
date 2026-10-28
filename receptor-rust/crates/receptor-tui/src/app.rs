@@ -14,9 +14,10 @@ use receptor_core::captura::{criar_socket, escutar};
 use receptor_core::config::Config;
 use receptor_core::dossie;
 use receptor_core::emissor;
+use receptor_core::hostname::{Hostname, Resolvedor};
 use receptor_core::mensagem::Mensagem;
 use receptor_core::recursos::{Monitor, Uso};
-use receptor_core::sessao::{MensagemAgrupada, Sessao};
+use receptor_core::sessao::{Juntar, MensagemAgrupada, Sessao};
 use receptor_core::tempo::horario_iso;
 
 use crate::historico::Historico;
@@ -54,10 +55,19 @@ pub enum Aba {
     Json,
     Alertas,
     Info,
+    /// IPs que parecem ser do mesmo grupo que o IP selecionado.
+    Parecidos,
 }
 
 impl Aba {
-    pub const TODAS: [Aba; 5] = [Aba::Texto, Aba::Hex, Aba::Json, Aba::Alertas, Aba::Info];
+    pub const TODAS: [Aba; 6] = [
+        Aba::Texto,
+        Aba::Hex,
+        Aba::Json,
+        Aba::Alertas,
+        Aba::Info,
+        Aba::Parecidos,
+    ];
 
     pub fn titulo(self) -> &'static str {
         match self {
@@ -66,6 +76,7 @@ impl Aba {
             Aba::Json => "JSON",
             Aba::Alertas => "Alertas",
             Aba::Info => "Info",
+            Aba::Parecidos => "Parecidos",
         }
     }
 
@@ -100,6 +111,9 @@ pub struct App {
     pub ip_sel: usize,
     pub scroll: u16,
     pub editando_nome: Option<String>,
+    /// Outro IP que recebe o nome digitado junto com o selecionado (ao aceitar
+    /// uma sugestão em que nenhum dos dois tinha nome).
+    pub nomear_tambem: Option<String>,
     pub info_salvamento: String,
     /// Horário em que a captura começou (para o dossiê).
     pub inicio_captura: String,
@@ -131,6 +145,9 @@ pub struct App {
     // Recursos vivos durante captura/emissão.
     rx: Option<Receiver<Mensagem>>,
     rx_emissor: Option<Receiver<String>>,
+    /// Descobre o hostname de cada IP novo em segundo plano.
+    resolvedor: Option<Resolvedor>,
+    rx_hostnames: Option<Receiver<(String, Option<Hostname>)>>,
     parar: Option<Arc<AtomicBool>>,
     handle: Option<JoinHandle<()>>,
     csv: Option<Csv>,
@@ -159,6 +176,7 @@ impl App {
             ip_sel: 0,
             scroll: 0,
             editando_nome: None,
+            nomear_tambem: None,
             info_salvamento: String::new(),
             inicio_captura: String::new(),
             inicio_instante: Instant::now(),
@@ -178,6 +196,8 @@ impl App {
             uso: Uso::default(),
             rx: None,
             rx_emissor: None,
+            resolvedor: None,
+            rx_hostnames: None,
             parar: None,
             handle: None,
             csv: None,
@@ -254,6 +274,10 @@ impl App {
                 self.gerar_dossie();
                 return false;
             }
+            KeyCode::Char('s') | KeyCode::Char('S') => {
+                self.aceitar_sugestao();
+                return false;
+            }
             KeyCode::Char('v') | KeyCode::Char('V') => {
                 self.avancado = !self.avancado;
                 return false;
@@ -301,7 +325,7 @@ impl App {
             }
             KeyCode::Left => self.trocar_aba(self.aba.deslocar(-1)),
             KeyCode::Right => self.trocar_aba(self.aba.deslocar(1)),
-            KeyCode::Char(c @ '1'..='5') => {
+            KeyCode::Char(c @ '1'..='6') => {
                 self.trocar_aba(Aba::TODAS[c as usize - '1' as usize]);
             }
             KeyCode::Up | KeyCode::Down => {
@@ -319,7 +343,7 @@ impl App {
     }
 
     fn mover_ip(&mut self, passo: isize) {
-        let ultimo = self.sessao.grupos.len().saturating_sub(1);
+        let ultimo = self.sessao.por_ip.len().saturating_sub(1);
         let novo = (self.ip_sel as isize + passo).clamp(0, ultimo as isize) as usize;
         if novo != self.ip_sel {
             self.ip_sel = novo;
@@ -374,14 +398,19 @@ impl App {
         match code {
             KeyCode::Esc => {
                 self.editando_nome = None;
+                self.nomear_tambem = None;
                 self.status = String::from("Identificação cancelada.");
             }
             KeyCode::Enter => {
                 let nome = self.editando_nome.take().unwrap_or_default();
+                let tambem = self.nomear_tambem.take();
                 if let Some(ip) = self.ip_selecionado() {
-                    self.status = match self.sessao.nomear(&ip, &nome) {
-                        Some(nome) => format!("{ip} identificado como \"{nome}\"."),
-                        None => format!("Identificação de {ip} removida."),
+                    let mut ips = vec![ip.as_str()];
+                    ips.extend(tambem.as_deref());
+                    let lista = ips.join(" e ");
+                    self.status = match self.sessao.nomear_varios(&ips, &nome) {
+                        Some(nome) => format!("{lista} identificado(s) como \"{nome}\"."),
+                        None => format!("Identificação de {lista} removida."),
                     };
                     self.salvar_identificacoes();
                 }
@@ -432,14 +461,46 @@ impl App {
         }
     }
 
+    /// Junta o IP selecionado com o da sugestão mais forte (tecla `s`): se um
+    /// dos dois já tem nome, o outro recebe o mesmo; se nenhum tem, abre a
+    /// caixa de nome para os dois.
+    fn aceitar_sugestao(&mut self) {
+        let Some(ip) = self.ip_selecionado() else {
+            return;
+        };
+        let Some(outro) = self
+            .sessao
+            .sugestoes_de(&ip)
+            .next()
+            .map(|s| s.outro(&ip).to_string())
+        else {
+            self.status = format!("Nenhuma sugestão para {ip}.");
+            return;
+        };
+        self.status = match self.sessao.juntar(&ip, &outro) {
+            Juntar::Feito { nome, ip_nomeado } => {
+                self.salvar_identificacoes();
+                format!("{ip_nomeado} entrou no grupo \"{nome}\".")
+            }
+            Juntar::SemNome => {
+                self.editando_nome = Some(String::new());
+                self.nomear_tambem = Some(outro.clone());
+                format!("Nome do grupo de {ip} e {outro} (Enter salva, Esc cancela).")
+            }
+            Juntar::Conflito { nome_a, nome_b } => format!(
+                "{ip} é \"{nome_a}\" e {outro} é \"{nome_b}\": renomeie um deles com Enter para juntar."
+            ),
+        };
+    }
+
     pub fn ip_selecionado(&self) -> Option<String> {
-        self.sessao.grupos.keys().nth(self.ip_sel).cloned()
+        self.sessao.por_ip.keys().nth(self.ip_sel).cloned()
     }
 
     /// Mensagens (payloads distintos) do IP selecionado.
     pub fn mensagens_do_ip_selecionado(&self) -> Option<&[MensagemAgrupada]> {
         self.sessao
-            .grupos
+            .por_ip
             .values()
             .nth(self.ip_sel)
             .map(Vec::as_slice)
@@ -452,7 +513,7 @@ impl App {
 
     fn linhas_do_ip_selecionado(&self) -> u16 {
         self.ip_selecionado()
-            .and_then(|ip| self.sessao.grupos.get(&ip))
+            .and_then(|ip| self.sessao.por_ip.get(&ip))
             .map(|v| v.len() as u16)
             .unwrap_or(0)
     }
@@ -527,6 +588,9 @@ impl App {
             let _ = escutar(socket, config, tx, parar_thread);
         });
 
+        let (resolvedor, rx_hostnames) = Resolvedor::novo();
+        self.resolvedor = Some(resolvedor);
+        self.rx_hostnames = Some(rx_hostnames);
         self.rx = Some(rx);
         self.parar = Some(parar);
         self.handle = Some(handle);
@@ -637,6 +701,8 @@ impl App {
         }
         self.rx = None;
         self.rx_emissor = None;
+        self.resolvedor = None;
+        self.rx_hostnames = None;
         self.parar = None;
         self.csv = None;
     }
@@ -647,6 +713,9 @@ impl App {
             self.uso = self.monitor.atualizar();
             self.historico.fechar_segundo(&self.uso);
             self.ultimo_recursos = Instant::now();
+            // Comparar as frases de todos os IPs custa mais que agrupar: uma
+            // vez por segundo basta.
+            self.sessao.atualizar_sugestoes();
         }
     }
 
@@ -663,11 +732,25 @@ impl App {
                     }
                 }
                 self.historico.contar(m.payload.len());
+                if let Some(r) = &mut self.resolvedor {
+                    r.pedir(&m.ip_origem);
+                }
                 self.sessao.agrupar(m);
             }
-            let ultimo = self.sessao.grupos.len().saturating_sub(1);
+            let ultimo = self.sessao.por_ip.len().saturating_sub(1);
             if self.ip_sel > ultimo {
                 self.ip_sel = ultimo;
+            }
+        }
+
+        if let Some(rx) = &self.rx_hostnames {
+            let novos: Vec<_> = rx.try_iter().collect();
+            if novos.iter().any(|(_, h)| h.is_some()) {
+                for (ip, hostname) in novos {
+                    self.sessao.definir_hostname(&ip, hostname);
+                }
+                // O CSV de identificações traz o hostname dos IPs nomeados.
+                self.salvar_identificacoes();
             }
         }
 
@@ -687,7 +770,7 @@ impl App {
 
     fn salvar_identificacoes(&self) {
         if let Some(p) = &self.caminho_ident {
-            let _ = gravar_identificacoes(p, &self.sessao.identificacoes);
+            let _ = gravar_identificacoes(p, &self.sessao);
         }
     }
 }
@@ -729,6 +812,66 @@ pub(crate) mod testes {
         a.sessao.agrupar(mensagem("10.0.0.1", b"oi "));
         a.sessao.agrupar(mensagem("10.0.0.2", b"outro ip"));
         a
+    }
+
+    /// O mesmo grupo mandando de dois IPs (frases com outra caixa e sem
+    /// acento), já com as sugestões calculadas e na tela de captura.
+    pub(crate) fn app_mesmo_grupo_em_dois_ips() -> App {
+        let mut a = App::new();
+        a.tela = Tela::Capturando;
+        for frase in [
+            "Aqui, cada centavo seu rende mais do que você imagina",
+            "Quem é mestre das próprias finanças dorme tranquilo",
+        ] {
+            a.sessao.agrupar(mensagem("10.0.0.1", frase.as_bytes()));
+        }
+        for frase in [
+            "quem e mestre das proprias financas dorme tranquilo",
+            "AQUI CADA CENTAVO SEU RENDE MAIS DO QUE VOCE IMAGINA",
+        ] {
+            a.sessao.agrupar(mensagem("10.0.0.2", frase.as_bytes()));
+        }
+        a.sessao
+            .agrupar(mensagem("10.0.0.3", b"Seu pet merece o melhor banho"));
+        a.sessao.atualizar_sugestoes();
+        a
+    }
+
+    #[test]
+    fn s_sem_nome_pede_um_nome_para_os_dois_ips() {
+        let mut a = app_mesmo_grupo_em_dois_ips();
+        a.on_key(KeyCode::Char('s'));
+        assert_eq!(a.editando_nome.as_deref(), Some(""));
+        for c in "Banco Master".chars() {
+            a.on_key(KeyCode::Char(c));
+        }
+        a.on_key(KeyCode::Enter);
+        assert_eq!(a.sessao.grupo("10.0.0.1"), Some("Banco Master"));
+        assert_eq!(a.sessao.grupo("10.0.0.2"), Some("Banco Master"));
+        assert_eq!(a.sessao.sugestoes().count(), 0);
+    }
+
+    #[test]
+    fn s_com_um_nome_ja_dado_junta_direto() {
+        let mut a = app_mesmo_grupo_em_dois_ips();
+        a.sessao.nomear("10.0.0.2", "Banco");
+        a.on_key(KeyCode::Char('s')); // selecionado: 10.0.0.1
+        assert!(a.editando_nome.is_none());
+        assert_eq!(a.sessao.grupo("10.0.0.1"), Some("Banco"));
+        assert!(
+            a.status.contains("10.0.0.1 entrou no grupo"),
+            "{}",
+            a.status
+        );
+    }
+
+    #[test]
+    fn s_sem_sugestao_so_avisa() {
+        let mut a = app_mesmo_grupo_em_dois_ips();
+        a.ip_sel = 2;
+        a.on_key(KeyCode::Char('s'));
+        assert!(a.editando_nome.is_none());
+        assert!(a.status.contains("Nenhuma sugestão"), "{}", a.status);
     }
 
     #[test]

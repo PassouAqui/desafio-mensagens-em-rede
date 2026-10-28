@@ -20,10 +20,13 @@ pub struct FraseDossie {
     pub alertas: String,
 }
 
-/// Um grupo (IP de origem) e suas frases.
+/// Um grupo identificado (todos os IPs com o mesmo nome) ou um IP sem nome,
+/// e suas frases.
 pub struct GrupoDossie {
-    pub ip: String,
+    /// `None` para um IP ainda não identificado.
     pub nome: Option<String>,
+    /// IPs do grupo, com o hostname quando conhecido ("10.0.0.5 (LAB-PC07)").
+    pub ips: Vec<String>,
     pub frases: Vec<FraseDossie>,
 }
 
@@ -32,7 +35,10 @@ pub struct Dossie {
     pub inicio: String,
     pub gerado_em: String,
     pub total_mensagens: u64,
+    pub total_ips: usize,
     pub grupos: Vec<GrupoDossie>,
+    /// IPs que parecem ser do mesmo grupo e ainda não foram juntados.
+    pub sugestoes: Vec<String>,
 }
 
 const LARGURA: f32 = 210.0; // A4 retrato (mm)
@@ -73,10 +79,8 @@ pub fn gerar(caminho: &Path, dossie: &Dossie) -> Result<(), ErroReceptor> {
     escrever(
         &mut ops,
         &format!(
-            "Total de mensagens: {}    IPs: {}    Identificados: {}",
-            dossie.total_mensagens,
-            dossie.grupos.len(),
-            identificados
+            "Total de mensagens: {}    IPs: {}    Grupos identificados: {}",
+            dossie.total_mensagens, dossie.total_ips, identificados
         ),
         10.0,
         y,
@@ -90,11 +94,17 @@ pub fn gerar(caminho: &Path, dossie: &Dossie) -> Result<(), ErroReceptor> {
             y = TOPO;
         }
         let cabecalho = match &grupo.nome {
-            Some(n) => format!("IP {}  —  {}", grupo.ip, n),
-            None => format!("IP {}  —  (nao identificado)", grupo.ip),
+            Some(n) => n.clone(),
+            None => format!("IP {}  —  (nao identificado)", grupo.ips.join(", ")),
         };
-        escrever(&mut ops, &cabecalho, 12.0, y, negrito);
+        escrever(&mut ops, &truncar(&cabecalho, 80), 12.0, y, negrito);
         y -= 6.5;
+        if grupo.nome.is_some() {
+            let rotulo = if grupo.ips.len() == 1 { "IP" } else { "IPs" };
+            let ips = format!("  {rotulo}: {}", grupo.ips.join(", "));
+            escrever(&mut ops, &truncar(&ips, 110), 10.0, y, normal);
+            y -= 5.5;
+        }
 
         for fr in &grupo.frases {
             if y < RODAPE {
@@ -117,6 +127,35 @@ pub fn gerar(caminho: &Path, dossie: &Dossie) -> Result<(), ErroReceptor> {
             y -= 5.5;
         }
         y -= 4.0;
+    }
+
+    if !dossie.sugestoes.is_empty() {
+        if y < RODAPE + 20.0 {
+            paginas.push(nova_pagina(std::mem::take(&mut ops)));
+            y = TOPO;
+        }
+        escrever(
+            &mut ops,
+            "Possiveis mesmos grupos (a conferir)",
+            12.0,
+            y,
+            negrito,
+        );
+        y -= 6.5;
+        for sugestao in &dossie.sugestoes {
+            if y < RODAPE {
+                paginas.push(nova_pagina(std::mem::take(&mut ops)));
+                y = TOPO;
+            }
+            escrever(
+                &mut ops,
+                &format!("  - {}", truncar(sugestao, 105)),
+                10.0,
+                y,
+                normal,
+            );
+            y -= 5.5;
+        }
     }
     paginas.push(nova_pagina(ops));
 
