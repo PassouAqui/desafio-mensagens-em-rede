@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0](https://github.com/PassouAqui/desafio-mensagens-em-rede/compare/receptor-v1.1.1...receptor-v1.2.0) (2026-10-28)
+
+
+### Features
+
+* grupos com vários IPs, hostname e sugestão de mesmo grupo ([#35](https://github.com/PassouAqui/desafio-mensagens-em-rede/issues/35)) ([2b9d6fd](https://github.com/PassouAqui/desafio-mensagens-em-rede/commit/2b9d6fd42dd6eef5bb7fac91af5e6e4fed5ace33))
+
+
+### Bug Fixes
+
+* memória real do processo e da janela no painel de recursos ([#34](https://github.com/PassouAqui/desafio-mensagens-em-rede/issues/34)) ([7e2cf4c](https://github.com/PassouAqui/desafio-mensagens-em-rede/commit/7e2cf4cc1c6cb94b80a98062c3477ef7d4b5a520))
+
 ## [1.1.1](https://github.com/Jpdsf/desafio-mensagens-em-rede/compare/receptor-v1.1.0...receptor-v1.1.1) (2026-10-20)
 
 
