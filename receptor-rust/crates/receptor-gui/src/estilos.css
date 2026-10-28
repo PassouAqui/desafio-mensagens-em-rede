@@ -181,6 +181,19 @@ input:focus {
   text-overflow: ellipsis;
   cursor: pointer;
 }
+/* Linha com texto que quebra: horário e contagem fixos à esquerda, o texto
+   quebra na própria coluna (ver ListaVirtual, prop `quebrar`). */
+.linha.quebra {
+  align-items: flex-start;
+  padding: 4px 12px;
+  line-height: 18px;
+  min-height: 26px;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  overflow: visible;
+}
+.linha.quebra > span { flex: none; }
+.linha.quebra > span:last-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .linha:hover { background: var(--painel-2); }
 .linha.selecionada { background: var(--painel-2); color: var(--acento); }
 .linha.selecionada.foco { background: var(--acento-forte); color: #fff; }
