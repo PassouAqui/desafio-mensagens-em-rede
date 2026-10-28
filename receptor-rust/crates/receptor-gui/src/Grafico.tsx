@@ -10,12 +10,14 @@ export function adicionar(serie: number[], valor: number): number[] {
 
 interface Props {
   titulo: string;
+  /** Explicação ao passar o mouse no título. */
+  dica?: string;
   serie: number[];
   cor: string;
   rotulo: (valor: number) => string;
 }
 
-export function Grafico({ titulo, serie, cor, rotulo }: Props) {
+export function Grafico({ titulo, dica, serie, cor, rotulo }: Props) {
   const largura = 300;
   const altura = 90;
   const maximo = Math.max(1, ...serie) * 1.2;
@@ -30,7 +32,7 @@ export function Grafico({ titulo, serie, cor, rotulo }: Props) {
     .join(" ");
   return (
     <section className="painel grafico">
-      <h3>{titulo}</h3>
+      <h3 title={dica}>{titulo}</h3>
       <div className="grafico-corpo">
         <span className="grafico-max">{rotulo(maximo)}</span>
         <svg viewBox={`0 0 ${largura} ${altura}`} preserveAspectRatio="none">

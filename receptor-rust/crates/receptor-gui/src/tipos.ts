@@ -34,7 +34,10 @@ export interface Lote {
 
 export interface Recursos {
   cpu_processo: number;
+  /** Memória real do processo do receptor (a do monitor do sistema). */
   memoria_processo: number;
+  /** Memória do WebView da janela; null no macOS (o WebKit não é filho do app). */
+  memoria_janela: number | null;
   cpu_sistema: number;
   memoria_usada: number;
   memoria_total: number;
