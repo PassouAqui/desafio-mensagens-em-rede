@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import * as api from "./api";
 import { ABAS, Detalhe, type Aba } from "./Detalhe";
+import { Divisoria, LAYOUT_PADRAO, LIMITES, limitar, useLayout } from "./Divisoria";
 import { adicionar, Grafico } from "./Grafico";
 import { ListaVirtual } from "./ListaVirtual";
 import { decorrido, horaMs, humano } from "./formato";
@@ -86,6 +87,11 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
 
   // A seleção atual, para o listener de lotes (que não vê o estado novo).
   const selecao = useRef<{ ip: string | null; indice: number }>({ ip: null, indice: 0 });
+
+  // Tamanho dos quadros, ajustável pelas divisórias e salvo entre aberturas.
+  const [layout, mudarLayout] = useLayout();
+  const partida = useRef(layout);
+  const comecarArraste = () => (partida.current = layout);
   selecao.current = { ip: ipAtual, indice: msgSel };
 
   const atualizarDetalhe = useCallback(() => {
@@ -266,7 +272,14 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
   });
 
   return (
-    <div className="tela-captura">
+    <div
+      className="tela-captura"
+      style={{
+        // minmax: com a janela estreita, as colunas cedem antes do detalhe.
+        gridTemplateColumns: `minmax(${LIMITES.ips[0]}px, ${layout.ips}px) 8px minmax(${LIMITES.mensagens[0]}px, ${layout.mensagens}px) 8px minmax(${LIMITES.detalhe}px, 1fr)`,
+        gridTemplateRows: `auto minmax(0, 1fr) 8px ${layout.graficos}px auto`,
+      }}
+    >
       <header className="cabecalho">
         <strong className="marca">Receptor</strong>
         <span className="apagado">v{versao}</span>
@@ -346,6 +359,16 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
         )}
       </section>
 
+      <Divisoria
+        sentido="vertical"
+        titulo="Largura da coluna de IPs"
+        aoComecar={comecarArraste}
+        aoArrastar={(d) =>
+          mudarLayout((l) => ({ ...l, ips: limitar(partida.current.ips + d, LIMITES.ips) }))
+        }
+        aoRestaurar={() => mudarLayout((l) => ({ ...l, ips: LAYOUT_PADRAO.ips }))}
+      />
+
       <section
         className={`painel coluna ${foco === "mensagens" ? "em-foco" : ""}`}
         onClick={() => setFoco("mensagens")}
@@ -374,6 +397,19 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
         />
       </section>
 
+      <Divisoria
+        sentido="vertical"
+        titulo="Largura da coluna de mensagens"
+        aoComecar={comecarArraste}
+        aoArrastar={(d) =>
+          mudarLayout((l) => ({
+            ...l,
+            mensagens: limitar(partida.current.mensagens + d, LIMITES.mensagens),
+          }))
+        }
+        aoRestaurar={() => mudarLayout((l) => ({ ...l, mensagens: LAYOUT_PADRAO.mensagens }))}
+      />
+
       <section
         className={`painel coluna detalhe ${foco === "detalhe" ? "em-foco" : ""}`}
         onClick={() => setFoco("detalhe")}
@@ -393,6 +429,20 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
           aoJuntar={juntar}
         />
       </section>
+
+      <Divisoria
+        sentido="horizontal"
+        titulo="Altura dos gráficos"
+        aoComecar={comecarArraste}
+        // Arrastar para cima aumenta os gráficos.
+        aoArrastar={(d) =>
+          mudarLayout((l) => ({
+            ...l,
+            graficos: limitar(partida.current.graficos - d, LIMITES.graficos),
+          }))
+        }
+        aoRestaurar={() => mudarLayout((l) => ({ ...l, graficos: LAYOUT_PADRAO.graficos }))}
+      />
 
       <div className="graficos">
         <Grafico
