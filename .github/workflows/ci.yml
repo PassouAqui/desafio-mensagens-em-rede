@@ -1,7 +1,9 @@
 name: CI e Release
 
 # Um workflow só para tudo:
-#   - testar: fmt + clippy + testes no Linux, Mac e Windows (push, PR e manual)
+#   - testar: fmt + clippy + testes. Nos PRs e pushes comuns só no Linux; no
+#     PR de release e na execução manual, no Linux, Mac e Windows (ver
+#     "Sistemas dos testes" abaixo)
 #   - release-please: mantém o PR de release na main (só em push na main)
 #   - build: compila e publica os binários da TUI quando sai uma release
 #   - instaladores-gui: instaladores da GUI (dmg, msi/exe, deb/rpm/AppImage),
@@ -16,6 +18,17 @@ on:
 permissions:
   contents: read
 
+# Um push novo num PR cancela o run anterior ainda em andamento.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Sistemas dos testes: o repositório é privado e o GitHub cobra os minutos com
+# peso (macOS 10x, Windows 2x), então testar e testar-gui rodam só no Linux nos
+# PRs e pushes comuns. A matriz completa roda no PR de release (o que o
+# release-please abre, branch release-please--*) e na execução manual
+# (Actions → CI e Release → Run workflow), antes de sair uma versão.
+
 # Versão do Rust usada em todos os jobs. Troque aqui se precisar.
 env:
   RUST_TOOLCHAIN: stable
@@ -25,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--')) && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -57,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--')) && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
