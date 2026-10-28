@@ -354,6 +354,8 @@ export function Captura({ info, versao, aoNovaCaptura }: Props) {
           Mensagens{ipAtual && ` · ${ipAtual} (${mensagens.length})`}
         </h3>
         <ListaVirtual
+          quebrar
+          chave={ipAtual}
           total={mensagens.length}
           selecionado={msgSel}
           emFoco={foco === "mensagens"}
