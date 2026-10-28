@@ -4,6 +4,8 @@
 //! A janela não recebe uma notificação por mensagem: a cada [`LOTE`] chega um
 //! evento `mensagens` só com as linhas que mudaram, para aguentar inundação.
 //! O detalhe completo de uma mensagem (hex, JSON, alertas) é pedido sob demanda.
+//! Uma vez por segundo chega o evento `origens`, com o hostname, a taxa, o
+//! grupo e a sugestão de mesmo grupo de cada IP.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -21,9 +23,10 @@ use receptor_core::captura::{criar_socket, escutar};
 use receptor_core::config::Config;
 use receptor_core::dossie;
 use receptor_core::formato::{hexdump, json_formatado};
+use receptor_core::hostname::{Hostname, Resolvedor};
 use receptor_core::mensagem::{Mensagem, Tipo};
 use receptor_core::recursos::Monitor;
-use receptor_core::sessao::{MensagemAgrupada, Sessao};
+use receptor_core::sessao::{self as sessao_core, MensagemAgrupada, Sessao};
 use receptor_core::tempo::horario_iso;
 
 /// De quanto em quanto tempo a janela recebe as mensagens novas.
@@ -139,6 +142,56 @@ pub struct GrupoResumo {
     pub mensagens: Vec<ResumoMensagem>,
 }
 
+/// O que muda num IP sem chegar mensagem nova (evento `origens`).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Origem {
+    pub ip: String,
+    pub hostname: Option<String>,
+    /// Mensagens no último minuto.
+    pub por_minuto: usize,
+    /// Nome do grupo, se identificado.
+    pub grupo: Option<String>,
+    /// IP da sugestão mais forte de mesmo grupo, se houver.
+    pub parecido_com: Option<String>,
+}
+
+/// Aba "Parecidos": hostname do IP e os IPs que parecem ser do mesmo grupo.
+#[derive(Serialize, Debug)]
+pub struct Parecidos {
+    pub hostname: Option<String>,
+    /// Por onde o hostname foi descoberto (NetBIOS, mDNS, DNS reverso).
+    pub fonte: Option<String>,
+    pub por_minuto: usize,
+    pub grupo: Option<String>,
+    pub sugestoes: Vec<SugestaoResumo>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct SugestaoResumo {
+    pub outro: String,
+    pub outro_hostname: Option<String>,
+    pub outro_grupo: Option<String>,
+    pub motivo: String,
+    pub frases: Vec<FrasesParecidas>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct FrasesParecidas {
+    /// A frase deste IP e a do outro.
+    pub deste: String,
+    pub daquele: String,
+    pub similaridade: f32,
+}
+
+/// Resposta do comando `juntar` (ver [`sessao_core::Juntar`]).
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(tag = "resultado", rename_all = "snake_case")]
+pub enum Juntar {
+    Feito { nome: String, ip_nomeado: String },
+    SemNome,
+    Conflito { nome_a: String, nome_b: String },
+}
+
 /// Tudo sobre uma mensagem, para as abas do detalhe.
 #[derive(Serialize, Debug)]
 pub struct Detalhe {
@@ -196,6 +249,51 @@ pub fn detalhe_de(m: &MensagemAgrupada) -> Detalhe {
         primeiro: m.primeiro.clone(),
         ultimo: m.ultimo.clone(),
         horarios: m.horarios.iter().rev().cloned().collect(),
+    }
+}
+
+/// Hostname, taxa, grupo e sugestão de cada IP.
+pub fn origens_de(s: &Sessao) -> Vec<Origem> {
+    s.por_ip
+        .keys()
+        .map(|ip| Origem {
+            ip: ip.clone(),
+            hostname: s.hostname(ip).map(str::to_string),
+            por_minuto: s.por_minuto(ip),
+            grupo: s.grupo(ip).map(str::to_string),
+            parecido_com: s.sugestoes_de(ip).next().map(|x| x.outro(ip).to_string()),
+        })
+        .collect()
+}
+
+pub fn parecidos_de(s: &Sessao, ip: &str) -> Parecidos {
+    let hostname = s.hostnames.get(ip);
+    Parecidos {
+        hostname: hostname.map(|h| h.nome.clone()),
+        fonte: hostname.map(|h| h.fonte.rotulo().to_string()),
+        por_minuto: s.por_minuto(ip),
+        grupo: s.grupo(ip).map(str::to_string),
+        sugestoes: s
+            .sugestoes_de(ip)
+            .map(|x| {
+                let outro = x.outro(ip);
+                SugestaoResumo {
+                    outro: outro.to_string(),
+                    outro_hostname: s.hostname(outro).map(str::to_string),
+                    outro_grupo: s.grupo(outro).map(str::to_string),
+                    motivo: x.motivo(),
+                    frases: x
+                        .frases_de(ip)
+                        .into_iter()
+                        .map(|(deste, daquele, similaridade)| FrasesParecidas {
+                            deste: deste.to_string(),
+                            daquele: daquele.to_string(),
+                            similaridade,
+                        })
+                        .collect(),
+                }
+            })
+            .collect(),
     }
 }
 
@@ -278,6 +376,7 @@ pub fn iniciar_captura(
     let (tx, rx) = mpsc::channel();
     let parar_flag = Arc::new(AtomicBool::new(false));
     let trafego = Arc::new(Trafego::default());
+    let (resolvedor, rx_hostnames) = Resolvedor::novo();
     let threads = vec![
         {
             let parar = parar_flag.clone();
@@ -288,11 +387,11 @@ pub fn iniciar_captura(
         {
             let app = app.clone();
             let trafego = trafego.clone();
-            thread::spawn(move || processar(app, rx, trafego))
+            thread::spawn(move || processar(app, rx, resolvedor, trafego))
         },
         {
             let parar = parar_flag.clone();
-            thread::spawn(move || medir_recursos(app, parar, trafego))
+            thread::spawn(move || a_cada_segundo(app, parar, rx_hostnames, trafego))
         },
     ];
     *estado.ativa.lock().unwrap_or_else(|e| e.into_inner()) = Some(Ativa {
@@ -326,24 +425,52 @@ fn parar(estado: &Estado) {
     }
 }
 
+/// Dá o nome de grupo ao IP e, se `tambem` vier, a esse outro IP também.
 #[tauri::command]
 pub fn nomear_ip(
     estado: State<'_, Estado>,
     ip: String,
     nome: String,
+    tambem: Option<String>,
 ) -> Result<Option<String>, String> {
     let mut guarda = estado.dados();
     let dados = guarda.as_mut().ok_or("Nenhuma captura ainda.")?;
-    let gravado = dados.sessao.nomear(&ip, &nome);
-    gravar_identificacoes(&dados.caminho_ident, &dados.sessao.identificacoes)
-        .map_err(|e| e.to_string())?;
+    let mut ips = vec![ip.as_str()];
+    ips.extend(tambem.as_deref());
+    let gravado = dados.sessao.nomear_varios(&ips, &nome);
+    gravar_identificacoes(&dados.caminho_ident, &dados.sessao).map_err(|e| e.to_string())?;
     Ok(gravado)
+}
+
+/// Põe `ip` e `outro` no mesmo grupo, se um deles já tem nome.
+#[tauri::command]
+pub fn juntar(estado: State<'_, Estado>, ip: String, outro: String) -> Result<Juntar, String> {
+    let mut guarda = estado.dados();
+    let dados = guarda.as_mut().ok_or("Nenhuma captura ainda.")?;
+    let resultado = match dados.sessao.juntar(&ip, &outro) {
+        sessao_core::Juntar::Feito { nome, ip_nomeado } => {
+            gravar_identificacoes(&dados.caminho_ident, &dados.sessao)
+                .map_err(|e| e.to_string())?;
+            Juntar::Feito { nome, ip_nomeado }
+        }
+        sessao_core::Juntar::SemNome => Juntar::SemNome,
+        sessao_core::Juntar::Conflito { nome_a, nome_b } => Juntar::Conflito { nome_a, nome_b },
+    };
+    Ok(resultado)
+}
+
+#[tauri::command]
+pub fn parecidos(estado: State<'_, Estado>, ip: String) -> Option<Parecidos> {
+    let mut guarda = estado.dados();
+    let dados = guarda.as_mut()?;
+    dados.sessao.atualizar_sugestoes();
+    Some(parecidos_de(&dados.sessao, &ip))
 }
 
 #[tauri::command]
 pub fn gerar_dossie(estado: State<'_, Estado>) -> Result<String, String> {
-    let guarda = estado.dados();
-    let dados = guarda.as_ref().ok_or("Nenhuma captura ainda.")?;
+    let mut guarda = estado.dados();
+    let dados = guarda.as_mut().ok_or("Nenhuma captura ainda.")?;
     let conteudo = dados
         .sessao
         .dossie(dados.inicio.clone(), horario_iso(dados.offset_horas));
@@ -382,11 +509,11 @@ pub fn resumo(estado: State<'_, Estado>) -> Resumo {
         com_alerta: s.com_alerta(),
         capturando,
         grupos: s
-            .grupos
+            .por_ip
             .iter()
             .map(|(ip, mensagens)| GrupoResumo {
                 ip: ip.clone(),
-                nome: s.identificacoes.get(ip).cloned(),
+                nome: s.grupo(ip).map(str::to_string),
                 mensagens: mensagens
                     .iter()
                     .enumerate()
@@ -405,8 +532,14 @@ struct Trafego {
 }
 
 /// Recebe as mensagens da thread de escuta, grava no CSV, agrupa e manda à
-/// janela, em lotes. Termina quando a escuta para (canal fechado).
-fn processar(app: AppHandle, rx: Receiver<Mensagem>, trafego: Arc<Trafego>) {
+/// janela, em lotes; pede o hostname de cada IP novo. Termina quando a escuta
+/// para (canal fechado).
+fn processar(
+    app: AppHandle,
+    rx: Receiver<Mensagem>,
+    mut resolvedor: Resolvedor,
+    trafego: Arc<Trafego>,
+) {
     loop {
         let primeira = match rx.recv_timeout(LOTE) {
             Ok(m) => m,
@@ -442,6 +575,7 @@ fn processar(app: AppHandle, rx: Receiver<Mensagem>, trafego: Arc<Trafego>) {
                     erro_csv = Some(e.to_string());
                 }
             }
+            resolvedor.pedir(&m.ip_origem);
             let p = dados.sessao.agrupar(m);
             mudadas.insert((p.ip, p.indice));
         }
@@ -463,8 +597,14 @@ fn processar(app: AppHandle, rx: Receiver<Mensagem>, trafego: Arc<Trafego>) {
     }
 }
 
-/// Uma vez por segundo, manda à janela CPU/memória e o tráfego do segundo.
-fn medir_recursos(app: AppHandle, parar: Arc<AtomicBool>, trafego: Arc<Trafego>) {
+/// Uma vez por segundo: guarda os hostnames que chegaram, recalcula as
+/// sugestões e manda à janela as origens, CPU/memória e o tráfego do segundo.
+fn a_cada_segundo(
+    app: AppHandle,
+    parar: Arc<AtomicBool>,
+    rx_hostnames: Receiver<(String, Option<Hostname>)>,
+    trafego: Arc<Trafego>,
+) {
     let mut monitor = Monitor::com_filhos();
     let mut proxima = Instant::now() + Duration::from_secs(1);
     while !parar.load(Ordering::Relaxed) {
@@ -473,6 +613,25 @@ fn medir_recursos(app: AppHandle, parar: Arc<AtomicBool>, trafego: Arc<Trafego>)
             continue;
         }
         proxima += Duration::from_secs(1);
+        let origens = {
+            let estado = app.state::<Estado>();
+            let mut guarda = estado.dados();
+            let Some(dados) = guarda.as_mut() else {
+                return;
+            };
+            let mut novos = false;
+            for (ip, hostname) in rx_hostnames.try_iter() {
+                novos |= hostname.is_some();
+                dados.sessao.definir_hostname(&ip, hostname);
+            }
+            if novos {
+                // O CSV de identificações traz o hostname dos IPs nomeados.
+                let _ = gravar_identificacoes(&dados.caminho_ident, &dados.sessao);
+            }
+            dados.sessao.atualizar_sugestoes();
+            origens_de(&dados.sessao)
+        };
+        let _ = app.emit("origens", origens);
         let uso = monitor.atualizar();
         let _ = app.emit(
             "recursos",
@@ -518,6 +677,73 @@ mod testes {
         assert!(!r0.bruto);
         let r1 = resumo_de("10.0.0.1", 1, &s.mensagens("10.0.0.1")[1]);
         assert!(r1.bruto);
+    }
+
+    #[test]
+    fn origens_e_parecidos_trazem_hostname_grupo_e_frases() {
+        use receptor_core::hostname::Fonte;
+        let mut s = Sessao::default();
+        for (ip, frase) in [
+            (
+                "10.0.0.1",
+                "Quem é mestre das próprias finanças dorme tranquilo",
+            ),
+            (
+                "10.0.0.2",
+                "QUEM E MESTRE DAS PROPRIAS FINANCAS DORME TRANQUILO",
+            ),
+            ("10.0.0.3", "Seu pet merece o melhor banho"),
+        ] {
+            let mut m = mensagem(frase.as_bytes());
+            m.ip_origem = ip.into();
+            s.agrupar(m);
+        }
+        s.definir_hostname(
+            "10.0.0.2",
+            Some(Hostname {
+                nome: "LAB-PC07".into(),
+                fonte: Fonte::NetBios,
+            }),
+        );
+        s.nomear("10.0.0.2", "Banco");
+        s.atualizar_sugestoes();
+
+        let origens = origens_de(&s);
+        assert_eq!(origens.len(), 3);
+        assert_eq!(origens[0].parecido_com.as_deref(), Some("10.0.0.2"));
+        assert_eq!(origens[1].hostname.as_deref(), Some("LAB-PC07"));
+        assert_eq!(origens[1].grupo.as_deref(), Some("Banco"));
+        assert_eq!(origens[2].parecido_com, None);
+        assert_eq!(origens[0].por_minuto, 1);
+
+        let p = parecidos_de(&s, "10.0.0.1");
+        assert_eq!(p.hostname, None);
+        assert_eq!(p.sugestoes.len(), 1);
+        let sugestao = &p.sugestoes[0];
+        assert_eq!(sugestao.outro, "10.0.0.2");
+        assert_eq!(sugestao.outro_grupo.as_deref(), Some("Banco"));
+        assert_eq!(sugestao.motivo, "1 frase parecida");
+        assert!(sugestao.frases[0].deste.starts_with("Quem é"));
+        assert_eq!(
+            parecidos_de(&s, "10.0.0.2").fonte.as_deref(),
+            Some("NetBIOS")
+        );
+    }
+
+    #[test]
+    fn juntar_vira_json_com_o_resultado() {
+        let feito = Juntar::Feito {
+            nome: "Banco".into(),
+            ip_nomeado: "10.0.0.1".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&feito).unwrap(),
+            r#"{"resultado":"feito","nome":"Banco","ip_nomeado":"10.0.0.1"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Juntar::SemNome).unwrap(),
+            r#"{"resultado":"sem_nome"}"#
+        );
     }
 
     #[test]

@@ -75,6 +75,7 @@ input:focus {
 .valor { color: var(--secundaria); }
 .alerta { color: var(--alerta); }
 .sucesso { color: var(--sucesso); }
+.acento { color: var(--acento); }
 .bruto { color: var(--erro); }
 .erro { color: var(--erro); margin: 0; }
 .espaco { flex: 1; }
@@ -191,6 +192,12 @@ input:focus {
   padding: 10px 12px;
   border-top: 1px solid var(--borda);
 }
+
+/* Aba Parecidos */
+.lista-parecidos { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 12px; }
+.lista-parecidos p { margin: 2px 0 6px; }
+.parecido-titulo { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.par-frases { display: grid; grid-template-columns: 3.5em 1fr; gap: 6px; margin: 4px 0; }
 
 /* Detalhe */
 .abas {

@@ -3449,6 +3449,7 @@ version = "1.1.1"
 dependencies = [
  "receptor-core",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]

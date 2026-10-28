@@ -5,7 +5,6 @@
 //! traz o payload exato em hexadecimal: o que a coluna `mensagem` interpreta,
 //! a `payload_hex` guarda byte a byte.
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -13,6 +12,7 @@ use std::path::Path;
 
 use crate::error::ErroReceptor;
 use crate::mensagem::{rotulos, Mensagem};
+use crate::sessao::Sessao;
 
 #[derive(Debug)]
 pub struct Csv {
@@ -71,25 +71,22 @@ impl Csv {
     }
 }
 
-/// Reescreve o CSV de identificações (IP -> nome do grupo deduzido).
-pub fn gravar_identificacoes(
-    caminho: &Path,
-    identificacoes: &BTreeMap<String, String>,
-) -> Result<(), ErroReceptor> {
-    gravar_identificacoes_io(caminho, identificacoes).map_err(|origem| ErroReceptor::Arquivo {
+/// Reescreve o CSV de identificações: uma linha por IP nomeado, com o grupo
+/// deduzido e o hostname da máquina (vazio se ela não respondeu). IPs com o
+/// mesmo grupo são as várias máquinas desse grupo.
+pub fn gravar_identificacoes(caminho: &Path, sessao: &Sessao) -> Result<(), ErroReceptor> {
+    gravar_identificacoes_io(caminho, sessao).map_err(|origem| ErroReceptor::Arquivo {
         caminho: caminho.display().to_string(),
         origem,
     })
 }
 
-fn gravar_identificacoes_io(
-    caminho: &Path,
-    identificacoes: &BTreeMap<String, String>,
-) -> std::io::Result<()> {
+fn gravar_identificacoes_io(caminho: &Path, sessao: &Sessao) -> std::io::Result<()> {
     let mut arquivo = File::create(caminho)?;
-    writeln!(arquivo, "ip;grupo_identificado")?;
-    for (ip, nome) in identificacoes {
-        writeln!(arquivo, "{};{}", campo(ip), campo(nome))?;
+    writeln!(arquivo, "ip;grupo_identificado;hostname")?;
+    for (ip, nome) in &sessao.identificacoes {
+        let hostname = sessao.hostname(ip).unwrap_or_default();
+        writeln!(arquivo, "{};{};{}", campo(ip), campo(nome), campo(hostname))?;
     }
     arquivo.flush()
 }
@@ -139,6 +136,28 @@ mod testes {
         assert_eq!(hex(b""), "");
         assert_eq!(hex(b"oi"), "6f69");
         assert_eq!(hex(&[0x00, 0xff, 0x1b]), "00ff1b");
+    }
+
+    #[test]
+    fn identificacoes_trazem_o_grupo_e_o_hostname() {
+        use crate::hostname::{Fonte, Hostname};
+        let mut s = Sessao::default();
+        s.nomear_varios(&["10.0.0.1", "10.0.0.2"], "Banco; Master");
+        s.definir_hostname(
+            "10.0.0.2",
+            Some(Hostname {
+                nome: "LAB-PC07".into(),
+                fonte: Fonte::NetBios,
+            }),
+        );
+        let caminho = std::env::temp_dir().join("receptor_ident_teste.csv");
+        gravar_identificacoes(&caminho, &s).unwrap();
+        let texto = std::fs::read_to_string(&caminho).unwrap();
+        let _ = std::fs::remove_file(&caminho);
+        assert_eq!(
+            texto,
+            "ip;grupo_identificado;hostname\n10.0.0.1;\"Banco; Master\";\n10.0.0.2;\"Banco; Master\";LAB-PC07\n"
+        );
     }
 
     #[test]

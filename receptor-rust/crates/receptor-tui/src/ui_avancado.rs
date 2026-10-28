@@ -76,8 +76,13 @@ fn cabecalho(f: &mut Frame, app: &App, area: Rect) {
         ),
         Span::raw(" · "),
         Span::styled(
-            format!("{} IPs", app.sessao.grupos.len()),
+            format!("{} IPs", app.sessao.por_ip.len()),
             Style::default().fg(tema::SECUNDARIA),
+        ),
+        Span::raw(" · "),
+        Span::styled(
+            format!("{} grupos", app.sessao.grupos().len()),
+            Style::default().fg(tema::SUCESSO),
         ),
         Span::raw(" · "),
         Span::styled(
@@ -97,7 +102,7 @@ fn coluna_ips(f: &mut Frame, app: &App, area: Rect) {
     let em_foco = app.foco == Foco::Ips;
     let itens: Vec<ListItem> = app
         .sessao
-        .grupos
+        .por_ip
         .iter()
         .map(|(ip, msgs)| {
             let com_alerta = msgs.iter().filter(|m| !m.alertas.is_empty()).count();
@@ -111,8 +116,8 @@ fn coluna_ips(f: &mut Frame, app: &App, area: Rect) {
                     Style::default().fg(tema::ALERTA),
                 ));
             }
-            let mut linhas = vec![Line::from(spans)];
-            if let Some(nome) = app.sessao.identificacoes.get(ip) {
+            let mut linhas = vec![Line::from(spans), crate::ui::linha_extra_ip(app, ip)];
+            if let Some(nome) = app.sessao.grupo(ip) {
                 linhas.push(Line::styled(
                     format!("  ✓ {nome}"),
                     Style::default().fg(tema::SUCESSO),
@@ -214,6 +219,15 @@ fn coluna_detalhe(f: &mut Frame, app: &App, area: Rect) {
     .divider(" ");
     f.render_widget(abas, partes[0]);
 
+    if app.aba == Aba::Parecidos {
+        f.render_widget(
+            Paragraph::new(conteudo_parecidos(app))
+                .wrap(Wrap { trim: false })
+                .scroll((app.scroll_detalhe, 0)),
+            partes[1],
+        );
+        return;
+    }
     let Some(m) = app.mensagem_selecionada() else {
         f.render_widget(
             Paragraph::new(Line::styled(
@@ -300,6 +314,8 @@ pub fn conteudo_aba(aba: Aba, m: &MensagemAgrupada, largura: u16) -> Vec<Line<'s
                 })
                 .collect()
         }
+        // Não depende da mensagem: ver `conteudo_parecidos`.
+        Aba::Parecidos => Vec::new(),
         Aba::Info => {
             let mut linhas = vec![
                 rotulo_valor("origem", &m.origem),
@@ -323,6 +339,60 @@ pub fn conteudo_aba(aba: Aba, m: &MensagemAgrupada, largura: u16) -> Vec<Line<'s
             linhas
         }
     }
+}
+
+/// Aba Parecidos: hostname do IP selecionado e os IPs que parecem ser do
+/// mesmo grupo, com as frases que batem (a evidência para mostrar).
+pub fn conteudo_parecidos(app: &App) -> Vec<Line<'static>> {
+    let Some(ip) = app.ip_selecionado() else {
+        return vec![Line::styled("Selecione um IP.", tema::apagado())];
+    };
+    let hostname = match app.sessao.hostnames.get(&ip) {
+        Some(h) => format!("{} (por {})", h.nome, h.fonte.rotulo()),
+        None => String::from("não respondeu (NetBIOS, mDNS, DNS reverso)"),
+    };
+    let mut linhas = vec![
+        rotulo_valor("hostname", &hostname),
+        rotulo_valor("taxa", &format!("{} msg/min", app.sessao.por_minuto(&ip))),
+        rotulo_valor("grupo", app.sessao.grupo(&ip).unwrap_or("(sem nome)")),
+        Line::raw(""),
+    ];
+    let sugestoes: Vec<_> = app.sessao.sugestoes_de(&ip).collect();
+    if sugestoes.is_empty() {
+        linhas.push(Line::styled(
+            "Nenhum outro IP parecido (frases ou hostname).",
+            tema::apagado(),
+        ));
+        return linhas;
+    }
+    for (i, s) in sugestoes.iter().enumerate() {
+        let outro = s.outro(&ip);
+        let grupo = app
+            .sessao
+            .grupo(outro)
+            .map_or_else(String::new, |n| format!(" [{n}]"));
+        let dica = if i == 0 { "  (s junta)" } else { "" };
+        linhas.push(Line::from(vec![
+            Span::styled(
+                format!("≈ {}{grupo}", app.sessao.rotulo_ip(outro)),
+                Style::default()
+                    .fg(tema::ACENTO)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(dica, tema::apagado()),
+        ]));
+        linhas.push(Line::raw(format!("  {}", s.motivo())));
+        for (deste, daquele, similaridade) in s.frases_de(&ip) {
+            linhas.push(Line::styled(
+                format!("  {:.0}%", similaridade * 100.0),
+                Style::default().fg(tema::SECUNDARIA),
+            ));
+            linhas.push(Line::raw(format!("    este:  {deste}")));
+            linhas.push(Line::raw(format!("    outro: {daquele}")));
+        }
+        linhas.push(Line::raw(""));
+    }
+    linhas
 }
 
 fn rotulo_valor(rotulo: &str, valor: &str) -> Line<'static> {
@@ -378,7 +448,7 @@ fn graficos(f: &mut Frame, app: &App, area: Rect) {
         rotulo_valor("porta", &app.porta_captura.to_string()),
         rotulo_valor("filtro", filtro),
         rotulo_valor("csv", &app.nome_csv),
-        rotulo_valor("nomeados", &app.sessao.identificacoes.len().to_string()),
+        rotulo_valor("grupos", &app.sessao.grupos().len().to_string()),
     ];
     f.render_widget(
         Paragraph::new(captura).block(bloco("captura", false)),
@@ -435,9 +505,10 @@ fn rodape(f: &mut Frame, app: &App, area: Rect) {
     let atalhos = [
         ("Tab", "coluna"),
         ("↑↓", "navegar"),
-        ("←→/1-5", "aba"),
+        ("←→/1-6", "aba"),
         ("PgUp/PgDn", "rolar"),
         ("Enter", "nomear IP"),
+        ("s", "juntar"),
         ("d", "dossiê"),
         ("v", "modo simples"),
         ("Esc", "parar"),

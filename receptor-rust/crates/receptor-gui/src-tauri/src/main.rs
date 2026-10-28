@@ -13,6 +13,8 @@ fn main() {
             captura::iniciar_captura,
             captura::parar_captura,
             captura::nomear_ip,
+            captura::juntar,
+            captura::parecidos,
             captura::gerar_dossie,
             captura::detalhe,
             captura::resumo,

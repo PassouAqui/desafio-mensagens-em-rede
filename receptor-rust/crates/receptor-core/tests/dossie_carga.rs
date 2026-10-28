@@ -30,9 +30,11 @@ fn dossie_grande() -> Dossie {
         inicio: "2026-10-19T17:00:00-03:00".to_string(),
         gerado_em: "2026-10-19T18:00:00-03:00".to_string(),
         total_mensagens: u64::from(FRASES),
+        total_ips: 1,
+        sugestoes: Vec::new(),
         grupos: vec![GrupoDossie {
-            ip: "127.0.0.1".to_string(),
             nome: Some("Inundacao".to_string()),
+            ips: vec!["127.0.0.1".to_string()],
             frases,
         }],
     }

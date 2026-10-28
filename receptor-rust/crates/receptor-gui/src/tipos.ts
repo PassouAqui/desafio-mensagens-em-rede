@@ -60,6 +60,45 @@ export interface Resumo {
   grupos: GrupoResumo[];
 }
 
+/** Evento `origens` (1x por segundo): o que muda num IP sem mensagem nova. */
+export interface Origem {
+  ip: string;
+  hostname: string | null;
+  por_minuto: number;
+  grupo: string | null;
+  /** IP da sugestão mais forte de mesmo grupo. */
+  parecido_com: string | null;
+}
+
+export interface FrasesParecidas {
+  deste: string;
+  daquele: string;
+  similaridade: number;
+}
+
+export interface SugestaoResumo {
+  outro: string;
+  outro_hostname: string | null;
+  outro_grupo: string | null;
+  motivo: string;
+  frases: FrasesParecidas[];
+}
+
+/** Aba Parecidos do IP selecionado. */
+export interface Parecidos {
+  hostname: string | null;
+  /** NetBIOS, mDNS ou DNS reverso. */
+  fonte: string | null;
+  por_minuto: number;
+  grupo: string | null;
+  sugestoes: SugestaoResumo[];
+}
+
+export type Juntar =
+  | { resultado: "feito"; nome: string; ip_nomeado: string }
+  | { resultado: "sem_nome" }
+  | { resultado: "conflito"; nome_a: string; nome_b: string };
+
 export interface AlertaDetalhe {
   rotulo: string;
   descricao: string;

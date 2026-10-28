@@ -12,14 +12,15 @@ socket2.workspace = true
 sysinfo.workspace = true
 thiserror.workspace = true
 
-# Memória real do processo (recursos.rs): APIs do sistema, sem crates novos
-# (as duas já vêm como dependências de outros crates do projeto).
-[target.'cfg(target_os = "macos")'.dependencies]
+# Memória real do processo (recursos.rs) e DNS reverso (hostname.rs): APIs do
+# sistema, sem crates novos (as duas já vêm como dependências de outros crates).
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Networking_WinSock",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
 ] }

@@ -18,7 +18,9 @@ receptor-rust/
     │       ├── config.rs           # o que capturar / onde salvar
     │       ├── captura.rs          # socket UDP (socket2) + laço de recebimento
     │       ├── mensagem.rs         # payload original, interpretação e alertas
-    │       ├── sessao.rs           # agrupamento por IP e payload, nomes, dossiê
+    │       ├── sessao.rs           # agrupamento por IP e payload, grupos, sugestões, dossiê
+    │       ├── similaridade.rs     # frases parecidas entre IPs (TF-IDF + cosseno)
+    │       ├── hostname.rs         # nome da máquina de cada IP (NetBIOS, mDNS, DNS)
     │       ├── armazenamento.rs    # gravação em CSV
     │       ├── formato.rs          # hexdump e JSON formatado
     │       ├── dossie.rs           # dossiê em PDF
@@ -37,9 +39,9 @@ mudança sem alterar nada nelas; a TUI e a GUI só cuidam de mostrar.
 ## Interface gráfica (Tauri)
 
 A mesma captura numa janela: três colunas (IPs → mensagens → detalhe com as
-abas Texto, Hex, JSON, Alertas e Info), gráficos de CPU, memória e tráfego, e os
-mesmos atalhos da TUI (`Tab`, `↑↓`, `1`–`5`, `Enter` para nomear, `d` para o
-dossiê). Ao **parar**, os dados continuam na tela para navegar e gerar o dossiê.
+abas Texto, Hex, JSON, Alertas, Info e Parecidos), gráficos de CPU, memória e
+tráfego, e os mesmos atalhos da TUI (`Tab`, `↑↓`, `1`–`6`, `Enter` para nomear,
+`s` para juntar a sugestão, `d` para o dossiê). Ao **parar**, os dados continuam na tela para navegar e gerar o dossiê.
 Caminho de saída relativo vai para **Documentos/Receptor**.
 
 Para rodar a partir do código (precisa de Node 22+ e Rust):
@@ -137,12 +139,20 @@ Abre a **tela de configuração**:
 
 ### Tela de captura (duas colunas, tempo real)
 
-- **Esquerda:** lista de grupos (IPs). **↑/↓** seleciona.
-- **Direita:** frases do grupo selecionado. **PgUp/PgDn** rola.
-- **Enter:** dá um nome ao grupo (o que você deduziu). Ele ganha um ✓ e o nome,
-  e isso é salvo em `<saída>_identificacoes.csv`. É o seu painel de identificação.
+- **Esquerda:** lista de IPs. **↑/↓** seleciona. Embaixo de cada IP: o
+  **hostname** da máquina (quando ela responde), as **mensagens no último
+  minuto** e `≈ <ip>` se ele parece ser do mesmo grupo que outro IP.
+- **Direita:** frases do IP selecionado. **PgUp/PgDn** rola. Se houver
+  sugestão, a primeira linha diz com qual IP ele parece e por quê.
+- **Enter:** dá um nome de grupo ao IP (o que você deduziu). Ele ganha um ✓ e o
+  nome, e isso é salvo em `<saída>_identificacoes.csv`. **IPs com o mesmo nome
+  são um grupo só** (um grupo pode mandar de várias máquinas); "banco master" e
+  "Banco Master" contam como o mesmo nome.
+- **s:** aceita a sugestão mais forte do IP selecionado: se um dos dois IPs já
+  tem nome, o outro recebe o mesmo; se nenhum tem, pede um nome para os dois.
 - **d:** gera um **dossiê em PDF** (`<saída>_dossie.pdf`) com o resumo da
-  captura: por grupo (IP), nome identificado, frases sem repetição e totais.
+  captura: uma seção por grupo (com todos os IPs e hostnames dele e as frases
+  somadas), uma por IP sem nome, e as sugestões ainda não conferidas.
 - **v:** alterna para o **modo avançado** (abaixo).
 - **Esc:** volta para a configuração.
 
@@ -165,7 +175,7 @@ Três colunas, como num app de e-mail, mais gráficos dos últimos 2 minutos:
 
 - **Tab / Shift+Tab:** passa entre IPs → Mensagens → Detalhe.
 - **↑/↓:** anda na coluna em foco (no Detalhe, rola o conteúdo).
-- **←/→ ou 1–5:** troca a aba do detalhe:
+- **←/→ ou 1–6:** troca a aba do detalhe:
   - **Texto:** a frase interpretada.
   - **Hex:** os bytes exatos (deslocamento, hex e ASCII), igual à coluna
     `payload_hex` do CSV.
@@ -173,6 +183,9 @@ Três colunas, como num app de e-mail, mais gráficos dos últimos 2 minutos:
   - **Alertas:** cada alerta com a explicação do que foi visto.
   - **Info:** origem (IP:porta), tamanho, quantas vezes chegou, primeira e
     última chegada e os últimos horários (com milissegundos).
+  - **Parecidos:** do IP (não da mensagem): hostname e por onde foi achado,
+    mensagens/min, grupo e os IPs que parecem ser do mesmo grupo, com cada par
+    de frases parecidas e a similaridade (a evidência para mostrar ao professor).
 - **Gráficos:** CPU e memória do receptor e o tráfego recebido na porta
   (mensagens/s e bytes/s).
 
@@ -192,7 +205,28 @@ próprio receptor) e o **caminho absoluto** onde os CSVs estão sendo gravados.
 - **Onde:** no caminho do campo "Arquivo de saída", que é **relativo à pasta de
   onde você rodou** o programa (atenção: com `sudo` a pasta pode ser diferente).
   A tela de captura mostra o **caminho absoluto** exato, para não restar dúvida.
-- As identificações vão em `<saída>_identificacoes.csv`, na mesma pasta.
+- As identificações vão em `<saída>_identificacoes.csv`, na mesma pasta, com as
+  colunas `ip;grupo_identificado;hostname` (uma linha por IP nomeado).
+
+## Grupos com vários IPs: hostname e sugestões
+
+Um grupo pode mandar de mais de uma máquina (IPs e hostnames diferentes), e um
+IP pode mandar várias mensagens por minuto. Por isso a lista é por IP, mas a
+identificação é por **grupo** (o nome), e o receptor ajuda a juntar:
+
+- **Hostname:** para cada IP novo, o receptor pergunta o nome da máquina, em
+  segundo plano, por **NetBIOS** (UDP 137, Windows), **mDNS** (UDP 5353,
+  macOS/Linux) e **DNS reverso** (o que o roteador registrou), os mesmos dados
+  que o Wireshark mostra. Quem tem firewall pode não responder. Para testar à
+  parte: `cargo run --example hostname -- 192.168.0.10`.
+- **Frases parecidas:** cada frase vira um vetor TF-IDF das palavras
+  normalizadas (minúsculas, sem acento, sem pontuação) e é comparada pelo
+  cosseno. A **ordem das palavras, os acentos e maiúsculas não importam**, e
+  palavras que aparecem em muitas frases ("de", "que", "bom dia") pesam pouco,
+  para dois grupos diferentes não serem confundidos por elas. Duas frases com
+  similaridade de 80% ou mais contam como a mesma.
+- **Sugestão:** dois IPs com frases parecidas, ou com o mesmo hostname, viram
+  uma sugestão (`≈`). Você decide: `s` junta, ou nomeie com `Enter`.
 
 ## Testar em casa (sem o switch do laboratório)
 

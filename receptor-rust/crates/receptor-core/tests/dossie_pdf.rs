@@ -8,10 +8,14 @@ fn gera_um_pdf_valido() {
         inicio: "2026-10-18T02:00:00-03:00".to_string(),
         gerado_em: "2026-10-18T02:30:00-03:00".to_string(),
         total_mensagens: 24,
+        total_ips: 3,
         grupos: vec![
             GrupoDossie {
-                ip: "192.168.0.5".to_string(),
                 nome: Some("Banco".to_string()),
+                ips: vec![
+                    "192.168.0.5 (LAB-PC05)".to_string(),
+                    "192.168.0.6".to_string(),
+                ],
                 frases: vec![FraseDossie {
                     texto: "Seu patrimonio merece protecao".to_string(),
                     vezes: 5,
@@ -21,8 +25,8 @@ fn gera_um_pdf_valido() {
                 }],
             },
             GrupoDossie {
-                ip: "192.168.0.2".to_string(),
                 nome: None,
+                ips: vec!["192.168.0.2".to_string()],
                 frases: vec![FraseDossie {
                     texto: "Sua encomenda chegou".to_string(),
                     vezes: 3,
@@ -32,6 +36,7 @@ fn gera_um_pdf_valido() {
                 }],
             },
         ],
+        sugestoes: vec!["192.168.0.2 e 192.168.0.9: 2 frases parecidas".to_string()],
     };
 
     let caminho = std::env::temp_dir().join("dossie_teste_receptor.pdf");
